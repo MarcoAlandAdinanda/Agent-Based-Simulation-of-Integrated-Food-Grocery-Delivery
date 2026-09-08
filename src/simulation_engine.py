@@ -1,0 +1,877 @@
+"""Food-grocery ABM: the PDF baseline plus the user's approved open choices.
+
+Source: source/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf.
+No mechanisms are inherited from the legacy dispatcher model.
+Run: python src/simulation_engine.py --p-integration 0.5
+The probability in this example is an explicit experiment input, not a default.
+Dependencies: Mesa 3.5.1, NumPy, pandas; Python >= 3.11.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import math
+import platform
+from collections import Counter
+from dataclasses import dataclass, fields
+from datetime import datetime, timezone
+from decimal import Decimal
+from enum import StrEnum
+from importlib.metadata import PackageNotFoundError, version
+from numbers import Integral, Real
+from pathlib import Path
+from uuid import uuid4
+
+import mesa
+import numpy as np
+import pandas as pd
+from mesa.space import MultiGrid
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DEMAND_CSV = ROOT / "dataset" / "food_hourly_demand_profile.csv"
+SPECIFICATION_PDF = ROOT / "source" / "Integrated_Food_Grocery_Delivery_Model_Documentation.pdf"
+DEFAULT_OUTPUT_ROOT = ROOT / "output" / "simulations"
+GRID_WIDTH = GRID_HEIGHT = 50
+NUM_DRIVERS, NUM_RESTAURANTS, NUM_STORES = 5, 35, 15
+DAILY_CUSTOMERS, HORIZON, TIMEOUT = 300, 1440, 60
+DEFAULT_SEED = 42
+KM_PER_STEP = Decimal("0.5")
+COST_PER_STEP = Decimal("200")
+EMISSION_PER_STEP = 60
+ZERO = Decimal("0")
+FINANCIAL_NOTE = (
+    "Compensation eligibility, amount, payer and revenue effects remain UNRESOLVED. "
+    "No compensation transactions are posted; financial results exclude compensation. "
+    "Tax and revenue equations are model assumptions from the specification."
+)
+
+
+class OrderType(StrEnum):
+    FOOD_ONLY = "FOOD_ONLY"
+    INTEGRATED = "INTEGRATED"
+
+
+class OrderStatus(StrEnum):
+    AVAILABLE = "AVAILABLE"
+    ASSIGNED = "ASSIGNED"
+    DELIVERED = "DELIVERED"
+    COMPLETED = "COMPLETED"
+    CANCELLED = "CANCELLED"
+
+
+class ComponentStatus(StrEnum):
+    PREPARING = "PREPARING"
+    READY = "READY"
+    HANDED_OVER = "HANDED_OVER"
+    CANCELLED = "CANCELLED"
+
+
+class DriverState(StrEnum):
+    IDLE = "IDLE"
+    GROCERY_TRAVEL = "GROCERY_TRAVEL"
+    GROCERY_PICKUP = "GROCERY_PICKUP"
+    FOOD_TRAVEL = "FOOD_TRAVEL"
+    FOOD_PICKUP = "FOOD_PICKUP"
+    DELIVER = "DELIVER"
+
+
+class CustomerState(StrEnum):
+    WAITING = "WAITING"
+    IN_SERVICE = "IN_SERVICE"
+    EXIT = "EXIT"
+
+
+class MerchantState(StrEnum):
+    IDLE = "IDLE"
+    ACTIVE = "ACTIVE"
+
+
+@dataclass(frozen=True)
+class SimulationConfig:
+    p_integration: float
+    seed: int = DEFAULT_SEED
+    demand_csv: Path = DEFAULT_DEMAND_CSV
+
+    def __post_init__(self):
+        if (isinstance(self.p_integration, bool)
+                or not isinstance(self.p_integration, Real)
+                or not math.isfinite(self.p_integration)
+                or not 0 <= self.p_integration <= 1):
+            raise ValueError("p_integration must be a finite number between 0 and 1.")
+        if isinstance(self.seed, bool) or not isinstance(self.seed, Integral) or self.seed < 0:
+            raise ValueError("seed must be a nonnegative integer.")
+        object.__setattr__(self, "p_integration", float(self.p_integration))
+        object.__setattr__(self, "seed", int(self.seed))
+        object.__setattr__(self, "demand_csv", Path(self.demand_csv).expanduser().resolve())
+
+
+def load_hourly_weights(csv_bytes: bytes) -> np.ndarray:
+    """PDF §1.4; approved mapping: average all daily avg_demand rows by hour."""
+    try:
+        frame = pd.read_csv(io.BytesIO(csv_bytes))
+    except (ValueError, UnicodeError) as exc:
+        raise ValueError(f"Cannot read demand CSV: {exc}") from exc
+    required = {"hour", "avg_demand"}
+    if not required.issubset(frame.columns):
+        raise ValueError("Demand CSV requires columns: hour, avg_demand.")
+    hours = pd.to_numeric(frame["hour"], errors="coerce").to_numpy(dtype=float)
+    weights = pd.to_numeric(frame["avg_demand"], errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(hours).all() or not np.equal(hours, np.floor(hours)).all():
+        raise ValueError("Demand hours must be finite integers from 0 to 23.")
+    if set(hours) != set(range(24)):
+        raise ValueError("Demand CSV must contain every hour from 0 to 23, with no other hours.")
+    if not np.isfinite(weights).all() or (weights < 0).any() or not (weights > 0).any():
+        raise ValueError("Demand weights must be finite, nonnegative, with a positive total.")
+    # Scale before aggregation to avoid overflow for large but finite input weights.
+    frame = pd.DataFrame({"hour": hours.astype(int), "weight": weights / weights.max()})
+    hourly = frame.groupby("hour")["weight"].mean().reindex(range(24)).to_numpy()
+    return hourly / hourly.sum()
+
+
+def build_demand_schedule(weights: np.ndarray, rng: np.random.Generator) -> tuple[list[int], list[int]]:
+    """PDF §1.4: exact daily total, stable hour ties, seeded minute remainder."""
+    raw = DAILY_CUSTOMERS * weights
+    hourly = np.floor(raw).astype(int)
+    priority = sorted(range(24), key=lambda hour: (-(raw[hour] - hourly[hour]), hour))
+    hourly[priority[:DAILY_CUSTOMERS - int(hourly.sum())]] += 1
+    schedule = np.zeros(HORIZON, dtype=int)
+    for hour, count in enumerate(hourly):
+        base, remainder = divmod(int(count), 60)
+        start = hour * 60
+        schedule[start:start + 60] = base
+        if remainder:
+            schedule[start + rng.choice(60, size=remainder, replace=False)] += 1
+    return hourly.tolist(), schedule.tolist()
+
+
+def chebyshev(a: tuple[int, int], b: tuple[int, int]) -> int:
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
+def merchant_revenue(item_value: int) -> Decimal:
+    """Exact decimal evaluation of PDF §1.18; no intermediate rounding."""
+    value = Decimal(item_value)
+    return (value + Decimal("0.10") * value
+            - Decimal("0.1801") * Decimal("1.11") * value * (1 - Decimal("0.02")))
+
+
+def elapsed(end: int | None, start: int | None) -> int | None:
+    return None if end is None or start is None else end - start
+
+
+def mean_observed(values) -> float | None:
+    observed = [value for value in values if value is not None]
+    return float(sum(observed) / len(observed)) if observed else None
+
+
+@dataclass
+class MerchantOrderComponent:
+    order_id: int
+    merchant_id: int
+    kind: str
+    created_tick: int
+    preparation_duration: int
+    item_value: int
+    status: ComponentStatus = ComponentStatus.PREPARING
+    ready_tick: int | None = None
+    handed_over_tick: int | None = None
+    cancelled_tick: int | None = None
+    cancellation_event: str | None = None
+    settled_revenue: Decimal = ZERO
+
+    @property
+    def planned_ready_tick(self) -> int:
+        return self.created_tick + self.preparation_duration
+
+
+@dataclass
+class Order:
+    order_id: int
+    customer_id: int
+    customer_pos: tuple[int, int]
+    order_type: OrderType
+    created_tick: int
+    food: MerchantOrderComponent
+    grocery: MerchantOrderComponent | None = None
+    status: OrderStatus = OrderStatus.AVAILABLE
+    assigned_driver_id: int | None = None  # Historical identity retained after delivery.
+    assigned_tick: int | None = None
+    delivered_tick: int | None = None
+    completed_tick: int | None = None
+    cancelled_tick: int | None = None
+    grocery_arrival_tick: int | None = None
+    food_arrival_tick: int | None = None
+    grocery_pickup_wait_ticks: int = 0
+    food_pickup_wait_ticks: int = 0
+    first_pickup_moves: int = 0
+    store_to_restaurant_moves: int = 0
+    restaurant_to_customer_moves: int = 0
+    billable_distance_km: Decimal = ZERO
+    tax: Decimal = ZERO
+    delivery_fee: Decimal = ZERO
+    customer_payment: Decimal = ZERO
+    settled: bool = False
+    settlement_tick: int | None = None
+    driver_revenue: Decimal = ZERO
+    platform_revenue: Decimal = ZERO
+    compensation_status: str = "NOT_APPLICABLE"
+    compensation_amount: Decimal | None = None
+
+    @property
+    def components(self) -> tuple[MerchantOrderComponent, ...]:
+        return (self.food,) if self.grocery is None else (self.food, self.grocery)
+
+    @property
+    def movement_count(self) -> int:
+        return self.first_pickup_moves + self.store_to_restaurant_moves + self.restaurant_to_customer_moves
+
+    def time_metrics(self) -> dict:
+        return {
+            "assignment_wait_ticks": elapsed(self.assigned_tick, self.created_tick),
+            "delivery_service_ticks": elapsed(self.delivered_tick, self.created_tick),
+            "acknowledgement_delay_ticks": elapsed(self.completed_tick, self.delivered_tick),
+            "completion_total_ticks": elapsed(self.completed_tick, self.created_tick),
+            "cancellation_wait_ticks": elapsed(self.cancelled_tick, self.created_tick),
+            # In-progress waits are retained separately; averages use finished pickups.
+            "food_pickup_wait_ticks": (self.food_pickup_wait_ticks
+                                       if self.food.handed_over_tick is not None else None),
+            "grocery_pickup_wait_ticks": (self.grocery_pickup_wait_ticks if self.grocery is not None
+                                          and self.grocery.handed_over_tick is not None else None),
+        }
+
+
+class Customer(mesa.Agent):
+    def __init__(self, model: IntegratedDeliveryModel):
+        super().__init__(model)
+        self.state = CustomerState.WAITING
+        self.order_id: int | None = None
+
+    def step(self):
+        """PDF §1.13-1.14: observe only shared order status and assignment."""
+        order = self.model.orders[self.order_id]
+        tick = self.model.tick_counter
+        if order.assigned_driver_id is not None:
+            self.state = CustomerState.IN_SERVICE
+        elif order.status == OrderStatus.AVAILABLE and tick - order.created_tick >= TIMEOUT:
+            order.status = OrderStatus.CANCELLED
+            order.cancelled_tick = tick
+            order.compensation_status = "UNRESOLVED"
+            self.state = CustomerState.EXIT
+        if order.status == OrderStatus.DELIVERED:
+            order.status = OrderStatus.COMPLETED
+            order.completed_tick = tick
+            self.state = CustomerState.EXIT
+
+
+class Merchant(mesa.Agent):
+    kind: str
+    pickup_state: DriverState
+
+    def __init__(self, model: IntegratedDeliveryModel):
+        super().__init__(model)
+        self.components: dict[int, MerchantOrderComponent] = {}
+        self.revenue = ZERO
+
+    @property
+    def state(self) -> MerchantState:
+        active = any(c.status in (ComponentStatus.PREPARING, ComponentStatus.READY)
+                     for c in self.components.values())
+        return MerchantState.ACTIVE if active else MerchantState.IDLE
+
+    def step(self):
+        """PDF §1.10-1.12,1.14: parallel component processing, no capacity limit."""
+        for component in self.components.values():
+            if component.status in (ComponentStatus.HANDED_OVER, ComponentStatus.CANCELLED):
+                continue
+            order = self.model.orders[component.order_id]
+            if order.status == OrderStatus.CANCELLED:
+                self._handle_timeout(component)
+                continue
+            if (component.status == ComponentStatus.PREPARING
+                    and self.model.tick_counter >= component.planned_ready_tick):
+                component.status = ComponentStatus.READY
+                component.ready_tick = self.model.tick_counter
+            if self._can_handover(order, component):
+                component.status = ComponentStatus.HANDED_OVER
+                component.handed_over_tick = self.model.tick_counter
+
+    def _can_handover(self, order: Order, component: MerchantOrderComponent) -> bool:
+        driver = self.model.drivers_by_id.get(order.assigned_driver_id)
+        return (
+            component.status == ComponentStatus.READY
+            and order.status == OrderStatus.ASSIGNED
+            and driver is not None
+            and driver.current_order_id == order.order_id
+            and driver.pos == self.pos
+            and driver.state == self.pickup_state
+            and (self.kind == "GROCERY" or order.grocery is None
+                 or order.grocery.status == ComponentStatus.HANDED_OVER)
+        )
+
+    def _handle_timeout(self, component: MerchantOrderComponent):
+        if component.status == ComponentStatus.READY:
+            component.cancellation_event = (
+                "PREPARED_FOOD_DISPOSAL" if self.kind == "FOOD" else "GROCERY_CANCELLATION_RETURN"
+            )
+        else:
+            component.cancellation_event = "PREPARATION_STOPPED"
+        component.status = ComponentStatus.CANCELLED
+        component.cancelled_tick = self.model.tick_counter
+
+
+class Restaurant(Merchant):
+    kind = "FOOD"
+    pickup_state = DriverState.FOOD_PICKUP
+
+
+class Store(Merchant):
+    kind = "GROCERY"
+    pickup_state = DriverState.GROCERY_PICKUP
+
+
+class Driver(mesa.Agent):
+    def __init__(self, model: IntegratedDeliveryModel):
+        super().__init__(model)
+        self.state = DriverState.IDLE
+        self.current_order_id: int | None = None
+        self.movement_count = 0
+        self.busy_ticks = 0
+        self.revenue = ZERO
+
+    @property
+    def target_pos(self) -> tuple[int, int] | None:
+        route = self.remaining_route()
+        return route[0]["pos"] if route else None
+
+    def remaining_route(self) -> list[dict]:
+        if self.current_order_id is None:
+            return []
+        order = self.model.orders[self.current_order_id]
+        stops = []
+        if self.state in (DriverState.GROCERY_TRAVEL, DriverState.GROCERY_PICKUP):
+            stops.append({"action": "GROCERY_PICKUP",
+                          "pos": tuple(self.model.merchants_by_id[order.grocery.merchant_id].pos)})
+        if self.state != DriverState.DELIVER:
+            stops.append({"action": "FOOD_PICKUP",
+                          "pos": tuple(self.model.merchants_by_id[order.food.merchant_id].pos)})
+        stops.append({"action": "DELIVER", "pos": order.customer_pos})
+        return stops
+
+    def _claim_order(self):
+        """PDF §1.7: driver-owned matching, distance/FIFO/order-ID ranking."""
+        if self.current_order_id is not None:
+            raise RuntimeError("An idle driver cannot hold an operational order.")
+        candidates = [o for o in self.model.active_orders.values() if o.status == OrderStatus.AVAILABLE]
+        if not candidates:
+            return
+        def rank(order):
+            first = order.grocery if order.grocery is not None else order.food
+            pos = self.model.merchants_by_id[first.merchant_id].pos
+            return chebyshev(self.pos, pos), order.created_tick, order.order_id
+        order = min(candidates, key=rank)
+        order.status = OrderStatus.ASSIGNED
+        order.assigned_driver_id = self.unique_id
+        order.assigned_tick = self.model.tick_counter
+        self.current_order_id = order.order_id
+        self.state = DriverState.GROCERY_TRAVEL if order.grocery is not None else DriverState.FOOD_TRAVEL
+
+    def _move(self, order: Order, state: DriverState):
+        """PDF §1.8,1.17: squared Euclidean minimization has the same argmin."""
+        target = self.target_pos
+        if target is None:
+            raise RuntimeError("A travelling driver must have a target.")
+        x, y = self.pos
+        candidates = [(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                      if 0 <= x + dx < GRID_WIDTH and 0 <= y + dy < GRID_HEIGHT]
+        best = min(candidates, key=lambda p: ((target[0] - p[0]) ** 2 + (target[1] - p[1]) ** 2, p))
+        if best != self.pos:
+            self.model.grid.move_agent(self, best)
+            self.movement_count += 1
+            if state == DriverState.DELIVER:
+                order.restaurant_to_customer_moves += 1
+            elif state == DriverState.FOOD_TRAVEL and order.grocery is not None:
+                order.store_to_restaurant_moves += 1
+            else:
+                order.first_pickup_moves += 1
+
+    def step(self):
+        """Algorithm 1 lines 101-150: execute exactly the initial state branch."""
+        initial_state = self.state
+        if initial_state == DriverState.IDLE:
+            self._claim_order()
+            if self.current_order_id is not None:
+                self.busy_ticks += 1
+            return
+        self.busy_ticks += 1
+        order = self.model.orders[self.current_order_id]
+        if initial_state in (DriverState.GROCERY_TRAVEL, DriverState.FOOD_TRAVEL):
+            self._move(order, initial_state)
+            if self.pos == self.target_pos:
+                if initial_state == DriverState.GROCERY_TRAVEL:
+                    self.state = DriverState.GROCERY_PICKUP
+                    order.grocery_arrival_tick = self.model.tick_counter
+                else:
+                    self.state = DriverState.FOOD_PICKUP
+                    order.food_arrival_tick = self.model.tick_counter
+        elif initial_state == DriverState.GROCERY_PICKUP:
+            if order.grocery.status == ComponentStatus.HANDED_OVER:
+                self.state = DriverState.FOOD_TRAVEL
+            else:
+                order.grocery_pickup_wait_ticks += 1
+        elif initial_state == DriverState.FOOD_PICKUP:
+            if order.food.status == ComponentStatus.HANDED_OVER:
+                self.state = DriverState.DELIVER
+            else:
+                order.food_pickup_wait_ticks += 1
+        elif initial_state == DriverState.DELIVER:
+            self._move(order, initial_state)
+            if self.pos == order.customer_pos:
+                if any(c.status != ComponentStatus.HANDED_OVER for c in order.components):
+                    raise RuntimeError("Delivery requires every component to be handed over.")
+                order.status = OrderStatus.DELIVERED
+                order.delivered_tick = self.model.tick_counter
+                self.state = DriverState.IDLE
+                # The order retains assigned_driver_id for next-tick settlement.
+                self.current_order_id = None
+
+
+class IntegratedDeliveryModel(mesa.Model):
+    def __init__(self, config: SimulationConfig):
+        super().__init__(rng=config.seed)
+        self.config = config
+        self.grid = MultiGrid(GRID_WIDTH, GRID_HEIGHT, torus=False)
+        self.tick_counter = 0  # Next domain tick; never use Mesa's internal clock here.
+        self.orders: dict[int, Order] = {}
+        self.active_orders: dict[int, Order] = {}
+        self.customers: dict[int, Customer] = {}
+        self.kpi_records: list[dict] = []
+        self.last_driver_activation_order: tuple[int, ...] = ()
+        self.platform_revenue = ZERO
+        self.drivers = self._initialize_agents(Driver, NUM_DRIVERS)
+        self.restaurants = self._initialize_agents(Restaurant, NUM_RESTAURANTS)
+        self.stores = self._initialize_agents(Store, NUM_STORES)
+        self.drivers_by_id = {a.unique_id: a for a in self.drivers}
+        self.merchants_by_id = {a.unique_id: a for a in (*self.restaurants, *self.stores)}
+        csv_bytes = config.demand_csv.read_bytes()
+        self.demand_sha256 = hashlib.sha256(csv_bytes).hexdigest()
+        self.hourly_weights = load_hourly_weights(csv_bytes)
+        self.hourly_demand, self.demand_schedule = build_demand_schedule(self.hourly_weights, self.rng)
+        self.specification_sha256 = (hashlib.sha256(SPECIFICATION_PDF.read_bytes()).hexdigest()
+                                     if SPECIFICATION_PDF.is_file() else None)
+
+    @property
+    def finished(self) -> bool:
+        return self.tick_counter >= HORIZON
+
+    def _random_position(self) -> tuple[int, int]:
+        return int(self.rng.integers(GRID_WIDTH)), int(self.rng.integers(GRID_HEIGHT))
+
+    def _initialize_agents(self, agent_class, count):
+        agents = []
+        for _ in range(count):
+            agent = agent_class(self)
+            self.grid.place_agent(agent, self._random_position())
+            agents.append(agent)
+        return agents
+
+    def _normal_nonnegative_integer(self, mean: float, std: float) -> int:
+        return math.ceil(max(0, self.rng.normal(mean, std)))
+
+    def _create_order(self) -> Order:
+        """PDF §1.5,1.10,1.15: one customer, one order, independently drawn components."""
+        customer = Customer(self)
+        self.grid.place_agent(customer, self._random_position())
+        integrated = bool(self.rng.binomial(1, self.config.p_integration))
+        restaurant = self.restaurants[int(self.rng.integers(len(self.restaurants)))]
+        store = self.stores[int(self.rng.integers(len(self.stores)))] if integrated else None
+        order_id = len(self.orders) + 1
+        food = MerchantOrderComponent(order_id, restaurant.unique_id, "FOOD", self.tick_counter,
+                                      self._normal_nonnegative_integer(15, 3),
+                                      self._normal_nonnegative_integer(30000, 10000))
+        grocery = None
+        if store is not None:
+            grocery = MerchantOrderComponent(order_id, store.unique_id, "GROCERY", self.tick_counter,
+                                             self._normal_nonnegative_integer(20, 10),
+                                             self._normal_nonnegative_integer(50000, 20000))
+            store.components[order_id] = grocery
+        restaurant.components[order_id] = food
+        order = Order(order_id, customer.unique_id, tuple(customer.pos),
+                      OrderType.INTEGRATED if integrated else OrderType.FOOD_ONLY,
+                      self.tick_counter, food, grocery)
+        billable_steps = chebyshev(restaurant.pos, customer.pos)
+        if store is not None:
+            billable_steps += chebyshev(store.pos, restaurant.pos)
+        order.billable_distance_km = billable_steps * KM_PER_STEP
+        order.delivery_fee = Decimal(9000) + Decimal(1000) * max(ZERO, order.billable_distance_km - 1)
+        item_total = sum(c.item_value for c in order.components)
+        order.tax = Decimal("0.10") * item_total
+        order.customer_payment = item_total + order.tax + order.delivery_fee
+        customer.order_id = order_id
+        self.customers[customer.unique_id] = customer
+        self.orders[order_id] = order
+        self.active_orders[order_id] = order
+        return order
+
+    def _settle_order(self, order: Order):
+        """PDF §1.18: post revenue once, exclusively on COMPLETED."""
+        if order.status != OrderStatus.COMPLETED or order.settled:
+            return
+        driver = self.drivers_by_id[order.assigned_driver_id]
+        order.driver_revenue = Decimal("0.8") * order.delivery_fee
+        driver.revenue += order.driver_revenue
+        merchant_total = ZERO
+        for component in order.components:
+            component.settled_revenue = merchant_revenue(component.item_value)
+            self.merchants_by_id[component.merchant_id].revenue += component.settled_revenue
+            merchant_total += component.settled_revenue
+        order.platform_revenue = order.customer_payment - order.driver_revenue - merchant_total
+        self.platform_revenue += order.platform_revenue
+        order.settled = True
+        order.settlement_tick = self.tick_counter
+
+    def _resolve_orders(self):
+        for order in list(self.active_orders.values()):
+            if order.status not in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
+                continue
+            self._settle_order(order)
+            driver = self.drivers_by_id.get(order.assigned_driver_id)
+            # Never clear a new assignment while resolving a previous delivery.
+            if driver is not None and driver.current_order_id == order.order_id:
+                driver.current_order_id = None
+                driver.state = DriverState.IDLE
+            customer = self.customers.pop(order.customer_id)
+            self.grid.remove_agent(customer)
+            customer.remove()
+            del self.active_orders[order.order_id]
+
+    def step(self):
+        """Algorithm 1 / §1.1: domain ticks 0..1439, no post-horizon drain."""
+        if self.finished:
+            return
+        tick = self.tick_counter
+        for _ in range(self.demand_schedule[tick]):
+            self._create_order()
+        for customer in list(self.customers.values()):
+            customer.step()
+        for merchant in (*self.stores, *self.restaurants):
+            merchant.step()
+        activation = [self.drivers[int(i)] for i in self.rng.permutation(len(self.drivers))]
+        self.last_driver_activation_order = tuple(driver.unique_id for driver in activation)
+        for driver in activation:
+            driver.step()
+        self._resolve_orders()
+        self.kpi_records.append(self._calculate_kpis(tick, tick + 1))
+        self.tick_counter += 1
+        self.running = not self.finished
+
+    def run(self) -> dict:
+        while not self.finished:
+            self.step()
+        return self.summary()
+
+    def _calculate_kpis(self, tick: int | None, elapsed_ticks: int) -> dict:
+        """PDF §1.19 and approved timestamp/utilization definitions."""
+        orders = list(self.orders.values())
+        components = [c for order in orders for c in order.components]
+        statuses = Counter(order.status for order in orders)
+        types = Counter(order.order_type for order in orders)
+        moves = sum(d.movement_count for d in self.drivers)
+        driver_revenue_total = sum((d.revenue for d in self.drivers), ZERO)
+        restaurant_revenue = sum((m.revenue for m in self.restaurants), ZERO)
+        store_revenue = sum((m.revenue for m in self.stores), ZERO)
+        metrics = {
+            "tick": tick,
+            "elapsed_ticks": elapsed_ticks,
+            "generated_orders": len(orders),
+            "food_only_orders": types[OrderType.FOOD_ONLY],
+            "integrated_orders": types[OrderType.INTEGRATED],
+            **{f"{status.value.lower()}_orders": statuses[status] for status in OrderStatus},
+            "delivered_cumulative": sum(o.delivered_tick is not None for o in orders),
+            "active_orders": len(self.active_orders),
+            "active_customers": len(self.customers),
+            "movement_count": moves,
+            "travel_distance_km": moves * KM_PER_STEP,
+            "driver_operating_cost": moves * COST_PER_STEP,
+            "emission_units": moves * EMISSION_PER_STEP,
+            "driver_revenue": driver_revenue_total,
+            "restaurant_revenue": restaurant_revenue,
+            "store_revenue": store_revenue,
+            "merchant_revenue": restaurant_revenue + store_revenue,
+            "platform_revenue": self.platform_revenue,
+            "driver_profit": driver_revenue_total - moves * COST_PER_STEP,
+            "settled_customer_payment": sum((o.customer_payment for o in orders if o.settled), ZERO),
+            "driver_busy_ticks": sum(d.busy_ticks for d in self.drivers),
+            "driver_utilization": (sum(d.busy_ticks for d in self.drivers) / (len(self.drivers) * elapsed_ticks)
+                                   if elapsed_ticks and self.drivers else None),
+            "food_pickup_wait_ticks_so_far": sum(o.food_pickup_wait_ticks for o in orders),
+            "grocery_pickup_wait_ticks_so_far": sum(o.grocery_pickup_wait_ticks for o in orders),
+            "food_disposal_events": sum(c.cancellation_event == "PREPARED_FOOD_DISPOSAL" for c in components),
+            "grocery_return_events": sum(c.cancellation_event == "GROCERY_CANCELLATION_RETURN" for c in components),
+            "preparation_stopped_events": sum(c.cancellation_event == "PREPARATION_STOPPED" for c in components),
+            "compensation_unresolved_orders": sum(o.compensation_status == "UNRESOLVED" for o in orders),
+            "compensation_paid": ZERO,
+            "compensation_policy": "UNRESOLVED",
+            "driver_activation_order": ",".join(map(str, self.last_driver_activation_order)),
+        }
+        for state in DriverState:
+            metrics[f"drivers_{state.value.lower()}"] = sum(d.state == state for d in self.drivers)
+        for kind in ("FOOD", "GROCERY"):
+            for status in ComponentStatus:
+                metrics[f"{kind.lower()}_{status.value.lower()}_components"] = sum(
+                    c.kind == kind and c.status == status for c in components
+                )
+        for label, merchants in (("restaurant", self.restaurants), ("store", self.stores)):
+            metrics[f"active_{label}s"] = sum(m.state == MerchantState.ACTIVE for m in merchants)
+        time_rows = [order.time_metrics() for order in orders]
+        time_keys = (
+            "assignment_wait_ticks", "delivery_service_ticks", "acknowledgement_delay_ticks",
+            "completion_total_ticks", "cancellation_wait_ticks", "food_pickup_wait_ticks",
+            "grocery_pickup_wait_ticks",
+        )
+        for key in time_keys:
+            values = [row[key] for row in time_rows]
+            metrics[f"mean_{key}"] = mean_observed(values)
+            metrics[f"observed_{key}_count"] = sum(value is not None for value in values)
+        return metrics
+
+    def _order_row(self, order: Order) -> dict:
+        row = {field.name: getattr(order, field.name) for field in fields(Order)
+               if field.name not in ("food", "grocery", "customer_pos")}
+        for kind in ("food", "grocery"):
+            key = f"{kind}_pickup_wait_ticks"
+            row[f"{key}_so_far"] = row.pop(key)
+        row.update(order.time_metrics())
+        row.update({
+            "customer_x": order.customer_pos[0], "customer_y": order.customer_pos[1],
+            "restaurant_id": order.food.merchant_id,
+            "store_id": order.grocery.merchant_id if order.grocery is not None else None,
+            "food_item_value": order.food.item_value,
+            "grocery_item_value": order.grocery.item_value if order.grocery is not None else 0,
+            "movement_count": order.movement_count,
+            "travel_distance_km": order.movement_count * KM_PER_STEP,
+            "driver_operating_cost": order.movement_count * COST_PER_STEP,
+            "emission_units": order.movement_count * EMISSION_PER_STEP,
+            "merchant_revenue": sum((c.settled_revenue for c in order.components), ZERO),
+            "driver_profit": order.driver_revenue - order.movement_count * COST_PER_STEP,
+            "active_at_export": order.order_id in self.active_orders,
+        })
+        return row
+
+    def _driver_row(self, driver: Driver) -> dict:
+        orders = [o for o in self.orders.values() if o.assigned_driver_id == driver.unique_id]
+        return {
+            "driver_id": driver.unique_id, "x": driver.pos[0], "y": driver.pos[1],
+            "state": driver.state, "current_order_id": driver.current_order_id,
+            "assigned_order_count": len(orders),
+            "delivered_order_count": sum(o.delivered_tick is not None for o in orders),
+            "completed_order_count": sum(o.status == OrderStatus.COMPLETED for o in orders),
+            "movement_count": driver.movement_count,
+            "travel_distance_km": driver.movement_count * KM_PER_STEP,
+            "operating_cost": driver.movement_count * COST_PER_STEP,
+            "emission_units": driver.movement_count * EMISSION_PER_STEP,
+            "busy_ticks": driver.busy_ticks,
+            "utilization": driver.busy_ticks / self.tick_counter if self.tick_counter else None,
+            "food_pickup_wait_ticks_so_far": sum(o.food_pickup_wait_ticks for o in orders),
+            "grocery_pickup_wait_ticks_so_far": sum(o.grocery_pickup_wait_ticks for o in orders),
+            "revenue": driver.revenue,
+            "profit": driver.revenue - driver.movement_count * COST_PER_STEP,
+        }
+
+    def _merchant_row(self, merchant: Merchant) -> dict:
+        components = list(merchant.components.values())
+        return {
+            "merchant_id": merchant.unique_id, "kind": merchant.kind,
+            "x": merchant.pos[0], "y": merchant.pos[1], "state": merchant.state,
+            "received_components": len(components),
+            **{f"{s.value.lower()}_components": sum(c.status == s for c in components) for s in ComponentStatus},
+            "completed_components": sum(self.orders[c.order_id].settled for c in components),
+            "food_disposal_events": sum(c.cancellation_event == "PREPARED_FOOD_DISPOSAL" for c in components),
+            "grocery_return_events": sum(c.cancellation_event == "GROCERY_CANCELLATION_RETURN" for c in components),
+            "preparation_stopped_events": sum(c.cancellation_event == "PREPARATION_STOPPED" for c in components),
+            "compensation_unresolved_components": sum(c.status == ComponentStatus.CANCELLED for c in components),
+            "revenue": merchant.revenue,
+        }
+
+    def summary(self) -> dict:
+        return {
+            **self._calculate_kpis(self.tick_counter - 1 if self.tick_counter else None, self.tick_counter),
+            "finished": self.finished,
+            "run_status": "FINISHED" if self.finished else "PARTIAL",
+            "horizon_ticks": HORIZON,
+            "financial_note": FINANCIAL_NOTE,
+        }
+
+    def snapshot(self) -> dict:
+        """Detached display data: no mutable agent/order references and no RNG draws."""
+        return {
+            "width": GRID_WIDTH, "height": GRID_HEIGHT,
+            "elapsed_ticks": self.tick_counter,
+            "last_tick": self.tick_counter - 1 if self.tick_counter else None,
+            "horizon_ticks": HORIZON, "finished": self.finished,
+            "p_integration": self.config.p_integration, "seed": self.config.seed,
+            "drivers": [{**self._driver_row(d), "target_pos": d.target_pos,
+                         "route": d.remaining_route()} for d in self.drivers],
+            "merchants": [self._merchant_row(m) for m in self.merchants_by_id.values()],
+            "customers": [{"customer_id": c.unique_id, "x": c.pos[0], "y": c.pos[1],
+                           "state": c.state, "order_id": c.order_id,
+                           "order_type": self.orders[c.order_id].order_type,
+                           "order_status": self.orders[c.order_id].status} for c in self.customers.values()],
+            "kpis": self.summary(),
+        }
+
+    def _metadata(self) -> dict:
+        packages = {}
+        for name in ("mesa", "numpy", "pandas", "matplotlib"):
+            try:
+                packages[name] = version(name)
+            except PackageNotFoundError:
+                packages[name] = None
+        return {
+            "schema_version": 1,
+            "exported_at_utc": datetime.now(timezone.utc).isoformat(),
+            "python_version": platform.python_version(), "libraries": packages,
+            "config": {"p_integration": self.config.p_integration, "seed": self.config.seed},
+            "baseline": {"width": GRID_WIDTH, "height": GRID_HEIGHT, "torus": False,
+                         "drivers": NUM_DRIVERS, "restaurants": NUM_RESTAURANTS,
+                         "stores": NUM_STORES, "daily_customers": DAILY_CUSTOMERS,
+                         "horizon_ticks": HORIZON, "timeout_ticks": TIMEOUT,
+                         "km_per_step": KM_PER_STEP, "cost_per_step": COST_PER_STEP,
+                         "emission_units_per_step": EMISSION_PER_STEP},
+            "demand_input": {"path": str(self.config.demand_csv), "sha256": self.demand_sha256,
+                             "hour_column": "hour", "weight_column": "avg_demand",
+                             "aggregation": "mean across daily rows for each hour, then normalize"},
+            "specification": {"path": str(SPECIFICATION_PDF), "sha256": self.specification_sha256},
+            "policies": {
+                "merchant_selection": "independent uniform draws by merchant type",
+                "integration": "one Bernoulli draw at order creation; no independent grocery demand",
+                "activation": "generate, customers, stores, restaurants, shuffled drivers, resolve, KPI",
+                "driver_shuffle": "NumPy model RNG permutation each tick",
+                "hour_allocation": "largest remainder; earlier hour wins ties",
+                "minute_allocation": "divmod; random distinct minute slots for remainder",
+                "ready_tick": "created_tick + preparation_duration (zero allowed)",
+                "matching": "Chebyshev to first merchant, creation tick, order ID",
+                "billable_distance": "0.5 * (Restaurant-Customer steps + Store-Restaurant steps if integrated)",
+                "compensation": "UNRESOLVED; no compensation postings",
+                "replications": 1,
+                "horizon": "hard stop after tick 1439; no drain or forced terminal status",
+                "busy_tick": "initial state non-IDLE or successful claim during IDLE activation",
+            },
+            "metric_definitions": {
+                "assignment_wait_ticks": "assigned_tick - created_tick",
+                "delivery_service_ticks": "delivered_tick - created_tick",
+                "acknowledgement_delay_ticks": "completed_tick - delivered_tick",
+                "completion_total_ticks": "completed_tick - created_tick",
+                "cancellation_wait_ticks": "cancelled_tick - created_tick",
+                "pickup_wait_ticks": "unsatisfied pickup-state activations; observed mean only after handover",
+                "pickup_wait_ticks_so_far": "all unsatisfied pickup activations, including unfinished pickups",
+                "driver_utilization": "busy ticks / elapsed ticks (fleet: sum / drivers / elapsed ticks)",
+                "delivered_orders": "current DELIVERED status, excludes COMPLETED",
+                "delivered_cumulative": "all delivered events, includes COMPLETED",
+                "missing_values": "CSV blank / JSON null; no zero substitution for unobserved metrics",
+                "money_encoding": "exact Decimal values; CSV decimal text / JSON strings, unrounded",
+                "customer_payment": "quoted payment; settled_customer_payment includes only COMPLETED orders",
+                "emission_units": "model units per PDF; no physical mass unit inferred",
+            },
+            "hourly_weights": self.hourly_weights.tolist(),
+            "hourly_demand": list(self.hourly_demand),
+            "minute_demand_schedule": list(self.demand_schedule),
+            "finished": self.finished, "elapsed_ticks": self.tick_counter,
+            "financial_note": FINANCIAL_NOTE,
+        }
+
+    def export_results(self, output_dir: str | Path | None = None) -> Path:
+        """Export the present state, including partial runs, without stepping or overwriting."""
+        if output_dir is None:
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+            output_dir = DEFAULT_OUTPUT_ROOT / f"run_{stamp}_{uuid4().hex[:8]}"
+        destination = Path(output_dir).expanduser().resolve()
+        if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
+            raise FileExistsError(f"Output directory must be new or empty: {destination}")
+        destination.mkdir(parents=True, exist_ok=True)
+        order_rows = [self._order_row(o) for o in self.orders.values()]
+        component_rows = []
+        for order in self.orders.values():
+            for component in order.components:
+                component_rows.append({
+                    **{f.name: getattr(component, f.name) for f in fields(MerchantOrderComponent)},
+                    "planned_ready_tick": component.planned_ready_tick,
+                    "order_status": order.status, "compensation_status": order.compensation_status,
+                })
+        # Stable headers remain available even when a partial run contains no orders.
+        order_columns = [f.name for f in fields(Order) if f.name not in ("food", "grocery", "customer_pos")]
+        for kind in ("food", "grocery"):
+            order_columns.remove(f"{kind}_pickup_wait_ticks")
+            order_columns.append(f"{kind}_pickup_wait_ticks_so_far")
+        order_columns += ["assignment_wait_ticks", "delivery_service_ticks", "acknowledgement_delay_ticks",
+                          "completion_total_ticks", "cancellation_wait_ticks", "food_pickup_wait_ticks",
+                          "grocery_pickup_wait_ticks", "customer_x", "customer_y", "restaurant_id", "store_id",
+                          "food_item_value", "grocery_item_value", "movement_count", "travel_distance_km",
+                          "driver_operating_cost", "emission_units", "merchant_revenue", "driver_profit",
+                          "active_at_export"]
+        component_columns = [f.name for f in fields(MerchantOrderComponent)] + [
+            "planned_ready_tick", "order_status", "compensation_status"]
+        tables = {
+            "kpi_ticks.csv": (self.kpi_records, list(self._calculate_kpis(None, 0))),
+            "orders.csv": (order_rows, order_columns),
+            "components.csv": (component_rows, component_columns),
+            "drivers.csv": ([self._driver_row(d) for d in self.drivers], list(self._driver_row(self.drivers[0]))),
+            "merchants.csv": ([self._merchant_row(m) for m in self.merchants_by_id.values()],
+                              list(self._merchant_row(self.restaurants[0]))),
+        }
+        for name, (rows, columns) in tables.items():
+            with (destination / name).open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=columns)
+                writer.writeheader()
+                writer.writerows(rows)
+        for name, data in (("summary.json", self.summary()), ("metadata.json", self._metadata())):
+            with (destination / name).open("w", encoding="utf-8") as handle:
+                json.dump(data, handle, indent=2, ensure_ascii=False, allow_nan=False, default=_json_default)
+                handle.write("\n")
+        return destination
+
+
+def _json_default(value):
+    if isinstance(value, Decimal):
+        return str(value)
+    raise TypeError(f"Unsupported JSON value: {type(value).__name__}")
+
+
+def add_simulation_arguments(parser: argparse.ArgumentParser):
+    """Shared CLI contract for the engine and its visualizer."""
+    parser.add_argument("--p-integration", type=float, required=True,
+                        help="Required integration probability, 0..1 (no baseline default).")
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
+    parser.add_argument("--output-dir", type=Path, default=None,
+                        help="New or empty output directory; otherwise a unique run directory is created.")
+
+
+def config_from_args(args: argparse.Namespace) -> SimulationConfig:
+    return SimulationConfig(p_integration=args.p_integration, seed=args.seed, demand_csv=args.demand_csv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Run one day of the PDF food-grocery baseline.")
+    add_simulation_arguments(parser)
+    args = parser.parse_args(argv)
+    try:
+        model = IntegratedDeliveryModel(config_from_args(args))
+        result = model.run()
+        destination = model.export_results(args.output_dir)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    print(f"Finished {result['elapsed_ticks']} ticks; generated {result['generated_orders']} orders.")
+    print(f"Completed: {result['completed_orders']} | Cancelled: {result['cancelled_orders']} | "
+          f"Still active: {result['active_orders']}")
+    print(f"Travel: {result['travel_distance_km']} km | Emission: {result['emission_units']} model units")
+    print(f"Driver revenue: Rp{result['driver_revenue']:,.2f} | Profit: Rp{result['driver_profit']:,.2f}")
+    print(FINANCIAL_NOTE)
+    print(f"Results: {destination}")
+
+
+if __name__ == "__main__":
+    main()
