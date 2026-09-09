@@ -86,7 +86,8 @@ COMPLETED dan CANCELLED terminal. READY/HANDED_OVER adalah status **merchant–o
 | ρ_mo | `recv[m,o]` | Tick receipt, sama dengan b_o pada model ini |
 | δ_mo | `delta[m,o]` | Cache boolean assignment saat Check Drivers; d_o ≠ ∅ |
 | η_mo | `th[m,o]` | Handover tick; ∅ sebelum handover |
-| κ_mo | `comp[m,o]` | Boolean penanganan kebijakan compensation untuk pasangan (m,o) sudah dievaluasi/dicatat; bukan bukti bahwa merchant pasti menerima kompensasi |
+| — | `preparing_cancelled_units[m]` | KPI kumulatif Merchant: jumlah event PREPARATION_STOPPED; satu komponen food/grocery = satu unit |
+| — | `preparing_cancelled_product_value[m]` | KPI kumulatif Merchant: jumlah item_value komponen dengan event PREPARATION_STOPPED, rupiah sebelum pajak/ongkir/komisi; bukan transaksi pembayaran |
 
 Semua status/progress milik pasangan (m,o), bukan satu `current order` milik Merchant. Merchant memiliki record hanya untuk m ∈ 𝓜_o. `has_record(m,o)` berarti pasangan tersebut sudah diinisialisasi; `MerchantOrders(m)` adalah seluruh record lokalnya, termasuk histori. Status agen Merchant s_m ∈ {IDLE, ACTIVE} dibahas di [file Merchant](05_merchant_agent.md).
 
@@ -135,7 +136,7 @@ Setiap langkah aktual = 0,5 km, termasuk diagonal, menurut simplifikasi model. D
 | P_o | `Pay[o]` | Total pembayaran Customer |
 | R_d,o | `RD[o]` | Revenue Driver untuk order o |
 | R_m,o | `RM[m,o]` | Revenue merchant m untuk komponen order o |
-| R_p,o | `RP[o]` | Revenue platform order o sebelum arus kompensasi |
+| R_p,o | `RP[o]` | Revenue platform order o; KPI nilai produk yang dibatalkan tidak memengaruhinya |
 | Π_d | `Profit[d]` | Revenue completed order milik Driver dikurangi operating cost seluruh run |
 
 Harga ditarik independen sekali per order:
@@ -175,7 +176,7 @@ $$
 \Pi_d=\sum_{o:u_o=COMPLETED,\ d_o=d}R_{d,o}-200N_d^{move}.
 $$
 
-Revenue diakui sekali pada COMPLETED; operating cost/emission dicatat saat gerak, termasuk pekerjaan yang belum selesai. Karena itu profit horizon dapat berisi biaya pekerjaan yang revenue-nya belum diakui. Eligibility, nominal, pembayar, dan dampak compensation masih **belum ditentukan**; jangan menganggap semua merchant otomatis eligible dan jangan memasukkan nilai compensation ke RM/RP/Profit sebelum policy ditetapkan.
+Revenue diakui sekali pada COMPLETED; operating cost/emission dicatat saat gerak, termasuk pekerjaan yang belum selesai. Karena itu profit horizon dapat berisi biaya pekerjaan yang revenue-nya belum diakui. Pembatalan saat PREPARING dicatat sebagai KPI unit dan nilai penuh produk pada restaurant/store terkait, dihitung dari event PREPARATION_STOPPED. Pembatalan READY tidak masuk KPI tersebut. Kebijakan ini sudah ditetapkan sebagai pencatatan KPI saja: tidak menetapkan pembayar atau transaksi kompensasi/refund dan tidak mengubah RM/RP/Profit.
 
 ## 7. Invariant lintas file
 

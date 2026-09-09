@@ -177,8 +177,12 @@ class LifecycleTests(unittest.TestCase):
         self.assertIsNone(order.assigned_driver_id)
         self.assertEqual(order.cancelled_tick, 60)
         self.assertEqual(order.food.cancellation_event, "PREPARATION_STOPPED")
-        self.assertEqual(order.compensation_status, "UNRESOLVED")
-        self.assertIsNone(order.compensation_amount)
+        merchant = model.merchants_by_id[order.food.merchant_id]
+        self.assertEqual(merchant.cancellation_kpis, {
+            "preparing_cancelled_units": 1,
+            "preparing_cancelled_product_value": Decimal(order.food.item_value),
+        })
+        self.assertEqual(model.summary()["store_preparing_cancelled_units"], 0)
         self.assertEqual(order.driver_revenue, 0)
         self.assertEqual(customer.state, CustomerState.EXIT)
 
@@ -199,6 +203,9 @@ class LifecycleTests(unittest.TestCase):
         model.step()
         self.assertEqual(order.food.cancellation_event, "PREPARATION_STOPPED")
         self.assertIsNone(order.food.ready_tick)
+        self.assertEqual(model.summary()["restaurant_preparing_cancelled_units"], 1)
+        self.assertEqual(model.summary()["restaurant_preparing_cancelled_product_value"],
+                         Decimal(order.food.item_value))
 
     def test_ready_cancellation_disposal_vs_return_recorded_once(self):
         model = fixture_model(1)
@@ -385,6 +392,106 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                 self.assertEqual(merchant_revenue(30000), Decimal("27122.61660000"))
 
 
+class CancellationKpiTests(unittest.TestCase):
+    def test_integrated_components_evaluated_independently(self):
+        for food_preparing, grocery_preparing in ((True, True), (True, False),
+                                                  (False, True), (False, False)):
+            with self.subTest(food=food_preparing, grocery=grocery_preparing):
+                model = fixture_model(1)
+                order = fixture_order(model)
+                for component, preparing, value in ((order.food, food_preparing, 30000),
+                                                     (order.grocery, grocery_preparing, 50000)):
+                    component.preparation_duration = 100 if preparing else 0
+                    component.item_value = value
+                    model.merchants_by_id[component.merchant_id].step()
+                model.tick_counter = 60
+                model.step()
+                summary = model.summary()
+                for label, component, preparing in (("restaurant", order.food, food_preparing),
+                                                     ("store", order.grocery, grocery_preparing)):
+                    expected_units = int(preparing)
+                    expected_value = Decimal(component.item_value if preparing else 0)
+                    merchant = model.merchants_by_id[component.merchant_id]
+                    self.assertEqual(merchant.cancellation_kpis["preparing_cancelled_units"], expected_units)
+                    self.assertEqual(merchant.cancellation_kpis["preparing_cancelled_product_value"], expected_value)
+                    self.assertEqual(summary[f"{label}_preparing_cancelled_units"], expected_units)
+                    self.assertEqual(summary[f"{label}_preparing_cancelled_product_value"], expected_value)
+                    merchant.step()
+                    merchant.step()
+                self.assertEqual(summary["food_disposal_events"], int(not food_preparing))
+                self.assertEqual(summary["grocery_return_events"], int(not grocery_preparing))
+                for key in ("restaurant_revenue", "store_revenue", "platform_revenue", "driver_revenue",
+                            "driver_profit", "driver_operating_cost", "settled_customer_payment"):
+                    self.assertEqual(summary[key], 0)
+                self.assertFalse(order.settled)
+                self.assertEqual(model.summary(), summary)
+
+    def test_active_and_completed_orders_do_not_count(self):
+        model = fixture_model(1)
+        colocate(model)
+        order = fixture_order(model)
+        for tick in range(8):
+            for merchant in model.merchants_by_id.values():
+                self.assertEqual(merchant.cancellation_kpis, {
+                    "preparing_cancelled_units": 0,
+                    "preparing_cancelled_product_value": Decimal(0),
+                })
+            if tick < 7:
+                model.step()
+        self.assertEqual(order.status, OrderStatus.COMPLETED)
+        self.assertTrue(order.settled)
+
+    def test_cumulative_zero_value_and_repeated_partial_exports(self):
+        model = fixture_model(1)
+        first = fixture_order(model, duration=100)
+        second = fixture_order(model, duration=100)
+        for a, b, first_value, second_value in ((first.food, second.food, 0, 30000),
+                                               (first.grocery, second.grocery, 50000, 20000)):
+            a.item_value, b.item_value = first_value, second_value
+            del model.merchants_by_id[b.merchant_id].components[b.order_id]
+            b.merchant_id = a.merchant_id
+            model.merchants_by_id[a.merchant_id].components[b.order_id] = b
+        model.tick_counter = 60
+        model.step()
+        before = model.snapshot()
+        with TemporaryDirectory() as temporary:
+            for run_index in range(2):
+                destination = model.export_results(Path(temporary) / f"run_{run_index}")
+                tables = {}
+                for name in ("merchants", "components", "orders", "kpi_ticks"):
+                    with (destination / f"{name}.csv").open(newline="", encoding="utf-8") as handle:
+                        reader = csv.DictReader(handle)
+                        self.assertFalse(any("compensation" in key for key in reader.fieldnames))
+                        tables[name] = list(reader)
+                summary = json.loads((destination / "summary.json").read_text())
+                metadata = json.loads((destination / "metadata.json").read_text())
+                self.assertEqual(metadata["schema_version"], 2)
+                self.assertNotIn("UNRESOLVED", json.dumps([summary, metadata]))
+                self.assertEqual(summary["run_status"], "PARTIAL")
+                for kind, label, expected_value in (("FOOD", "restaurant", 30000),
+                                                     ("GROCERY", "store", 70000)):
+                    rows = [m for m in tables["merchants"] if m["kind"] == kind]
+                    self.assertEqual(sum(int(m["preparing_cancelled_units"]) for m in rows), 2)
+                    self.assertEqual(sum(Decimal(m["preparing_cancelled_product_value"]) for m in rows), expected_value)
+                    affected = [m for m in rows if int(m["preparing_cancelled_units"])]
+                    self.assertEqual(len(affected), 1)
+                    for suffix, expected in (("units", 2), ("product_value", expected_value)):
+                        key = f"{label}_preparing_cancelled_{suffix}"
+                        self.assertEqual(Decimal(summary[key]), expected)
+                        self.assertEqual(Decimal(tables["kpi_ticks"][-1][key]), expected)
+                    source = [c for c in tables["components"] if c["kind"] == kind
+                              and c["cancellation_event"] == "PREPARATION_STOPPED"]
+                    self.assertEqual(len(source), 2)
+                    self.assertEqual(sum(Decimal(c["item_value"]) for c in source), expected_value)
+                    self.assertTrue(all(c["merchant_id"] == affected[0]["merchant_id"] for c in source))
+                self.assertEqual(model.snapshot(), before)
+                exported_merchants = {int(m["merchant_id"]): m for m in tables["merchants"]}
+                for merchant in before["merchants"]:
+                    row = exported_merchants[merchant["merchant_id"]]
+                    for key in ("preparing_cancelled_units", "preparing_cancelled_product_value"):
+                        self.assertEqual(Decimal(row[key]), merchant[key])
+
+
 class FullRunAndExportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -467,10 +574,20 @@ class FullRunAndExportTests(unittest.TestCase):
             destination = model.export_results(Path(temporary) / "empty")
             summary = json.loads((destination / "summary.json").read_text())
             self.assertEqual(summary["run_status"], "PARTIAL")
+            for label in ("restaurant", "store"):
+                self.assertEqual(summary[f"{label}_preparing_cancelled_units"], 0)
+                self.assertEqual(Decimal(summary[f"{label}_preparing_cancelled_product_value"]), 0)
+            with (destination / "merchants.csv").open(newline="", encoding="utf-8") as handle:
+                for merchant in csv.DictReader(handle):
+                    self.assertEqual(int(merchant["preparing_cancelled_units"]), 0)
+                    self.assertEqual(Decimal(merchant["preparing_cancelled_product_value"]), 0)
             for name in ("orders.csv", "components.csv", "kpi_ticks.csv"):
                 with (destination / name).open(newline="", encoding="utf-8") as handle:
                     reader = csv.DictReader(handle)
                     self.assertTrue(reader.fieldnames)
+                    if name == "kpi_ticks.csv":
+                        self.assertIn("restaurant_preparing_cancelled_units", reader.fieldnames)
+                        self.assertIn("store_preparing_cancelled_product_value", reader.fieldnames)
                     self.assertEqual(list(reader), [])
         self.assertEqual(model.tick_counter, 0)
 

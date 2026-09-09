@@ -44,8 +44,9 @@ COST_PER_STEP = Decimal("200")
 EMISSION_PER_STEP = 60
 ZERO = Decimal("0")
 FINANCIAL_NOTE = (
-    "Compensation eligibility, amount, payer and revenue effects remain UNRESOLVED. "
-    "No compensation transactions are posted; financial results exclude compensation. "
+    "PREPARING cancellations are recorded as merchant unit and product-value KPIs only. "
+    "One food/grocery component is one unit; product value is item_value before tax/fees. "
+    "These KPIs do not post payments or change revenue/profit. "
     "Tax and revenue equations are model assumptions from the specification."
 )
 
@@ -218,8 +219,6 @@ class Order:
     settlement_tick: int | None = None
     driver_revenue: Decimal = ZERO
     platform_revenue: Decimal = ZERO
-    compensation_status: str = "NOT_APPLICABLE"
-    compensation_amount: Decimal | None = None
 
     @property
     def components(self) -> tuple[MerchantOrderComponent, ...]:
@@ -259,7 +258,6 @@ class Customer(mesa.Agent):
         elif order.status == OrderStatus.AVAILABLE and tick - order.created_tick >= TIMEOUT:
             order.status = OrderStatus.CANCELLED
             order.cancelled_tick = tick
-            order.compensation_status = "UNRESOLVED"
             self.state = CustomerState.EXIT
         if order.status == OrderStatus.DELIVERED:
             order.status = OrderStatus.COMPLETED
@@ -281,6 +279,16 @@ class Merchant(mesa.Agent):
         active = any(c.status in (ComponentStatus.PREPARING, ComponentStatus.READY)
                      for c in self.components.values())
         return MerchantState.ACTIVE if active else MerchantState.IDLE
+
+    @property
+    def cancellation_kpis(self) -> dict:
+        """Terminal component events make PREPARING-only counts idempotent."""
+        cancelled = [c for c in self.components.values()
+                     if c.cancellation_event == "PREPARATION_STOPPED"]
+        return {
+            "preparing_cancelled_units": len(cancelled),
+            "preparing_cancelled_product_value": sum((Decimal(c.item_value) for c in cancelled), ZERO),
+        }
 
     def step(self):
         """PDF §1.10-1.12,1.14: parallel component processing, no capacity limit."""
@@ -612,9 +620,6 @@ class IntegratedDeliveryModel(mesa.Model):
             "food_disposal_events": sum(c.cancellation_event == "PREPARED_FOOD_DISPOSAL" for c in components),
             "grocery_return_events": sum(c.cancellation_event == "GROCERY_CANCELLATION_RETURN" for c in components),
             "preparation_stopped_events": sum(c.cancellation_event == "PREPARATION_STOPPED" for c in components),
-            "compensation_unresolved_orders": sum(o.compensation_status == "UNRESOLVED" for o in orders),
-            "compensation_paid": ZERO,
-            "compensation_policy": "UNRESOLVED",
             "driver_activation_order": ",".join(map(str, self.last_driver_activation_order)),
         }
         for state in DriverState:
@@ -626,6 +631,10 @@ class IntegratedDeliveryModel(mesa.Model):
                 )
         for label, merchants in (("restaurant", self.restaurants), ("store", self.stores)):
             metrics[f"active_{label}s"] = sum(m.state == MerchantState.ACTIVE for m in merchants)
+            metrics[f"{label}_preparing_cancelled_units"] = sum(
+                m.cancellation_kpis["preparing_cancelled_units"] for m in merchants)
+            metrics[f"{label}_preparing_cancelled_product_value"] = sum(
+                (m.cancellation_kpis["preparing_cancelled_product_value"] for m in merchants), ZERO)
         time_rows = [order.time_metrics() for order in orders]
         time_keys = (
             "assignment_wait_ticks", "delivery_service_ticks", "acknowledgement_delay_ticks",
@@ -692,7 +701,7 @@ class IntegratedDeliveryModel(mesa.Model):
             "food_disposal_events": sum(c.cancellation_event == "PREPARED_FOOD_DISPOSAL" for c in components),
             "grocery_return_events": sum(c.cancellation_event == "GROCERY_CANCELLATION_RETURN" for c in components),
             "preparation_stopped_events": sum(c.cancellation_event == "PREPARATION_STOPPED" for c in components),
-            "compensation_unresolved_components": sum(c.status == ComponentStatus.CANCELLED for c in components),
+            **merchant.cancellation_kpis,
             "revenue": merchant.revenue,
         }
 
@@ -731,7 +740,7 @@ class IntegratedDeliveryModel(mesa.Model):
             except PackageNotFoundError:
                 packages[name] = None
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed},
@@ -755,12 +764,14 @@ class IntegratedDeliveryModel(mesa.Model):
                 "ready_tick": "created_tick + preparation_duration (zero allowed)",
                 "matching": "Chebyshev to first merchant, creation tick, order ID",
                 "billable_distance": "0.5 * (Restaurant-Customer steps + Store-Restaurant steps if integrated)",
-                "compensation": "UNRESOLVED; no compensation postings",
+                "cancellation_accounting": "PREPARING only; merchant unit/product-value KPIs; no payment postings",
                 "replications": 1,
                 "horizon": "hard stop after tick 1439; no drain or forced terminal status",
                 "busy_tick": "initial state non-IDLE or successful claim during IDLE activation",
             },
             "metric_definitions": {
+                "preparing_cancelled_units": "one unit per food/grocery component cancelled while PREPARING; READY excluded",
+                "preparing_cancelled_product_value": "sum of item_value in rupiah for PREPARING cancellations; no tax, fee, commission or revenue posting",
                 "assignment_wait_ticks": "assigned_tick - created_tick",
                 "delivery_service_ticks": "delivered_tick - created_tick",
                 "acknowledgement_delay_ticks": "completed_tick - delivered_tick",
@@ -799,7 +810,7 @@ class IntegratedDeliveryModel(mesa.Model):
                 component_rows.append({
                     **{f.name: getattr(component, f.name) for f in fields(MerchantOrderComponent)},
                     "planned_ready_tick": component.planned_ready_tick,
-                    "order_status": order.status, "compensation_status": order.compensation_status,
+                    "order_status": order.status,
                 })
         # Stable headers remain available even when a partial run contains no orders.
         order_columns = [f.name for f in fields(Order) if f.name not in ("food", "grocery", "customer_pos")]
@@ -813,7 +824,7 @@ class IntegratedDeliveryModel(mesa.Model):
                           "driver_operating_cost", "emission_units", "merchant_revenue", "driver_profit",
                           "active_at_export"]
         component_columns = [f.name for f in fields(MerchantOrderComponent)] + [
-            "planned_ready_tick", "order_status", "compensation_status"]
+            "planned_ready_tick", "order_status"]
         tables = {
             "kpi_ticks.csv": (self.kpi_records, list(self._calculate_kpis(None, 0))),
             "orders.csv": (order_rows, order_columns),

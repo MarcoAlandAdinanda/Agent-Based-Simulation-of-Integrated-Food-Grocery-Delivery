@@ -12,7 +12,7 @@ Merchant adalah agen permanen pada cell tetap, bertipe restaurant R atau grocery
 | 𝒪_m | `MerchantOrders(m)` | Himpunan order dengan record lokal pada Merchant m |
 | ε_mo | `eligible` | Boolean sementara: Driver berada pada tahap pickup yang tepat untuk (m,o) |
 
-Notasi q_mo, p_mo, e_mo, a_mo, ρ_mo, δ_mo, η_mo, κ_mo, serta type[m] didefinisikan sekali di [notasi global](01_global_notation.md). `eligible` dihitung ulang untuk satu pasangan saat pemeriksaan; tidak menjadi state tersimpan.
+Notasi q_mo, p_mo, e_mo, a_mo, ρ_mo, δ_mo, η_mo, serta type[m] didefinisikan sekali di [notasi global](01_global_notation.md). `eligible` dihitung ulang untuk satu pasangan saat pemeriksaan; tidak menjadi state tersimpan.
 
 $$
 s_m=\begin{cases}
@@ -55,7 +55,6 @@ PROCEDURE MerchantAgentProcedure(m, t, Scenario)
             a[m,o] ← 1
             delta[m,o] ← FALSE
             th[m,o] ← NONE
-            comp[m,o] ← FALSE
             IF p[m,o] = 0 THEN
                 q[m,o] ← READY
             ELSE
@@ -180,7 +179,7 @@ Merchant tidak mengubah state Driver; Driver membaca HANDED_OVER pada fasenya se
 
 ## 6. Algoritma 10 — Handle Timeout
 
-**Input:** u_o = CANCELLED yang ditulis Customer. **Output:** penghentian proses lokal, penanganan komponen sesuai tipe Merchant, evaluasi compensation policy paling banyak sekali, dan deaktivasi record lokal. Merchant tidak menetapkan deadline atau membatalkan order sendiri.
+**Input:** u_o = CANCELLED yang ditulis Customer. **Output:** penghentian proses lokal, event pembatalan sesuai status komponen, KPI unit/nilai produk untuk pembatalan PREPARING, dan deaktivasi record lokal. Merchant tidak menetapkan deadline atau membatalkan order sendiri.
 
 ```text
 ALGORITHM 10: Handle Timeout
@@ -188,7 +187,7 @@ PROCEDURE HandleTimeout(m, t)
     FOR EACH o IN MerchantOrders(m), in ascending order ID DO
         IF a[m,o] = 1 AND u[o] = CANCELLED THEN
             IF q[m,o] = PREPARING THEN
-                record preparation-stopped event for (m, o, t)
+                record PREPARATION_STOPPED event for (m, o, t), retaining item_value
 
             ELSE IF q[m,o] = READY THEN
                 IF type[m] = R THEN
@@ -199,18 +198,6 @@ PROCEDURE HandleTimeout(m, t)
                 END IF
             END IF
 
-            IF comp[m,o] = FALSE THEN
-                IF CompensationPolicy is specified THEN
-                    IF CompensationPolicy(m, o) = ELIGIBLE THEN
-                        record compensation event for (m, o, t)
-                        // Amount/payer are still governed by the policy.
-                    END IF
-                ELSE
-                    record compensation status as UNRESOLVED for (m, o, t)
-                END IF
-                comp[m,o] ← TRUE
-            END IF
-
             q[m,o] ← CANCELLED
             a[m,o] ← 0
             delta[m,o] ← FALSE
@@ -219,7 +206,19 @@ PROCEDURE HandleTimeout(m, t)
 END PROCEDURE
 ```
 
-Cancellation integrated menutup dua record lokal, satu pada restaurant dan satu pada store, tetapi **tidak berarti dua merchant otomatis menerima compensation**. Restaurant READY dapat menghasilkan event food disposal; store READY menghasilkan event grocery cancellation/return-to-inventory, bukan asumsi disposal. Guard a_mo dan κ_mo memastikan penanganan cancellation/compensation policy tidak diulang. Order yang sudah HANDED_OVER tidak dapat timeout dalam model ini karena sudah assigned; apabila kombinasi tersebut muncul, itu pelanggaran invariant, bukan jalur normal untuk refund/return.
+KPI kumulatif setiap Merchant dibaca dari event yang tersimpan, bukan ditambah ulang setiap kali laporan dibuat:
+
+```text
+cancelled_preparing ← local components with event PREPARATION_STOPPED
+preparing_cancelled_units[m] ← COUNT(cancelled_preparing)
+preparing_cancelled_product_value[m] ← SUM(item_value of cancelled_preparing), default 0
+```
+
+Satu komponen food/grocery adalah satu unit; nilai produk adalah nilai penuh sebelum pajak, ongkir, dan komisi. Nilai Rp0 tetap dihitung satu unit. Identitas merchant, event, dan item_value disimpan untuk penelusuran. Tidak ada transaksi kompensasi/refund, pembayar, atau pengaruh terhadap revenue/profit.
+
+Cancellation integrated menutup dua record lokal, satu pada restaurant dan satu pada store. Hanya komponen yang masih **PREPARING** masuk KPI merchant terkait. Restaurant READY menghasilkan event food disposal; store READY menghasilkan event grocery cancellation/return-to-inventory. Guard a_mo dan status lokal terminal memastikan event tidak diulang. Order yang sudah HANDED_OVER tidak dapat timeout dalam model ini karena sudah assigned; apabila kombinasi tersebut muncul, itu pelanggaran invariant, bukan jalur normal untuk refund/return.
+
+Customer membatalkan sebelum fase Merchant. Jika pada tick persiapan selesai komponen masih PREPARING ketika cancellation dibaca, event PREPARATION_STOPPED dicatat dan masuk KPI.
 
 Process Orders dan Handle Handover sudah mengecualikan cancellation sebelum Handle Timeout berjalan. Karena itu urutan empat method yang disepakati dapat dipertahankan tanpa memberi preparation tambahan atau menyerahkan order yang sudah dibatalkan.
 

@@ -106,7 +106,7 @@ Contoh b_o = 100 dan order tidak mendapat Driver:
 |---|---|---|---|
 | 100 | w_c = 0; tetap WAITING | Receipt; mulai preparation, atau READY jika p = 0 | Boleh matching |
 | 159 | w_c = 59; tetap WAITING | Preparation/handover sesuai kondisi | Kesempatan matching terakhir sebelum timeout |
-| 160 | w_c = 60; CANCELLED; EXIT | Stop/dispose dan compensation event | Order tidak masuk available pool |
+| 160 | w_c = 60; CANCELLED; EXIT | Stop/dispose/return sesuai status komponen; KPI unit/nilai produk hanya untuk PREPARING | Order tidak masuk available pool |
 
 Jika Driver mengklaim pada tick 159, Customer tick 160 melihat d_o ≠ ∅, menyimpan w_c = 59, dan masuk IN_SERVICE tanpa cancellation. Jika delivery terjadi pada tick 170, Customer paling awal menulis COMPLETED pada tick 171 karena urutan aktivasi.
 

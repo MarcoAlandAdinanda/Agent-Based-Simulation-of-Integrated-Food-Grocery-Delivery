@@ -68,7 +68,7 @@ Bagian ini menjelaskan perubahan teknis terhadap contoh pseudocode lama, bukan k
 4. **Assignment tunggal:** Check Order memilih sekaligus mengklaim order; caller tidak mengklaim ulang. Driver berikutnya membaca available pool terbaru. FIFO pada creation tick yang sama dilengkapi ID order monotonik berdasarkan urutan pembuatan.
 5. **Satu cabang per aktivasi:** gunakan IF/ELSE IF atau SWITCH tanpa fall-through. State baru dieksekusi pada aktivasi Driver berikutnya, termasuk jika dua tujuan berada pada cell yang sama.
 6. **Lifecycle dan histori:** Customer memiliki COMPLETED; Driver memiliki DELIVERED. Customer pada WAITING boleh langsung mengakui DELIVERED apabila status tersebut sudah terlihat. Driver mengosongkan o_d setelah delivery, tetapi d_o disimpan untuk histori. Record order tetap tersedia setelah keluar dari active pool.
-7. **Waiting dan uang tidak hilang/berulang:** simpan waiting pickup ke record order sebelum reset driver; revenue diselesaikan sekali per completed order; kebijakan compensation dievaluasi paling banyak sekali per merchant–order. Event compensation hanya dicatat jika policy menyatakan merchant tersebut eligible; nominal/pembayar tidak dikarang.
+7. **Waiting, uang, dan KPI tidak hilang/berulang:** simpan waiting pickup ke record order sebelum reset driver; revenue diselesaikan sekali per completed order. Restaurant/store mencatat pembatalan PREPARING sebagai KPI jumlah unit dan nilai penuh produk, dihitung dari event PREPARATION_STOPPED per komponen. Satu komponen = satu unit; READY dikecualikan. Tidak ada transaksi pembayaran atau perubahan revenue/profit; event terminal tidak dicatat ulang.
 8. **Batas horizon:** tidak ada pembatalan paksa atau perpanjangan setelah t = 1439. Order DELIVERED pada tick terakhir tetap DELIVERED jika Customer belum sempat mengakui; laporkan terpisah dari COMPLETED dan pekerjaan belum selesai.
 9. **Urutan dan reproduksibilitas:** aktivasi dalam setiap jenis agen memakai ID menaik; seluruh input stokastik skenario dibekukan sebelum run. Seed yang sama saja tidak menjamin skenario sama jika urutan pengambilan angka acak berubah.
 
@@ -81,10 +81,9 @@ Bagian ini menjelaskan perubahan teknis terhadap contoh pseudocode lama, bukan k
 | Pemilihan restaurant/store oleh customer | Kebijakan input harus menghasilkan merchant bertipe sesuai; aturan nearest pada Check Order adalah pilihan Driver terhadap order, bukan aturan pemilihan merchant oleh Customer |
 | Definisi jarak tarif untuk integrated | Fungsi jarak tarif harus dinyatakan sebelum KPI moneter dihitung; belum jelas apakah grocery → restaurant ikut ditagihkan. Jangan otomatis menyamakan dengan seluruh langkah driver |
 | Pembulatan tarif/jarak | Rumus konseptual terakhir dipertahankan tanpa pembulatan kilometer: 9000 + 1000 max(0, L_o − 1). Ini konvensi dokumentasi, bukan keputusan tarif integer-km yang sudah disepakati |
-| Kebijakan kompensasi cancellation | Eligibility restaurant/store, nominal, pembayar, dan dampak ke revenue belum ditentukan. Jangan mengasumsikan kedua merchant otomatis menerima kompensasi |
 | Mode pembanding/replication | Belum ada algoritma mode kedua atau jumlah replication; paket ini mendokumentasikan satu mode matching yang terakhir disepakati |
 
-Pembagian demand integer dengan largest remainder dan penyebaran sisa merata didefinisikan pada file prosedur sebagai konvensi implementasi yang menjaga total 300. Nilai input terbuka tidak diisi diam-diam. Pseudocode perilaku dapat dijalankan setelah input demand/pemilihan/p_I tersedia; KPI tarif memerlukan definisi jarak tarif tambahan. Laporan revenue belum memasukkan arus kompensasi yang nominalnya belum ada.
+Pembagian demand integer dengan largest remainder dan penyebaran sisa merata didefinisikan pada file prosedur sebagai konvensi implementasi yang menjaga total 300. Nilai input terbuka tidak diisi diam-diam. Pseudocode perilaku dapat dijalankan setelah input demand/pemilihan/p_I tersedia; KPI tarif memerlukan definisi jarak tarif tambahan. Kebijakan pembatalan PREPARING telah ditetapkan sebagai KPI unit/nilai produk pada masing-masing merchant, tanpa mekanisme kompensasi/refund atau pembayar.
 
 ## 7. Pemeriksaan konsistensi
 
@@ -95,11 +94,11 @@ Pembagian demand integer dengan largest remainder dan penyebaran sisa merata did
 | Tidak assigned selama 59/60 menit | AVAILABLE pada umur 59; CANCELLED pada umur 60 sebelum giliran Driver |
 | Assigned sebelum deadline | Tidak dibatalkan oleh timeout 60 menit |
 | Merchant berbagi cell | Food integrated tidak diserahkan sebelum grocery dan tahap FOOD_PICKUP |
-| Order cancelled masih PREPARING/READY | Tidak diproses/diserahkan lagi; preparation dihentikan. READY restaurant dapat dicatat sebagai food disposal; READY store dicatat sebagai grocery cancellation/return-to-inventory. Compensation mengikuti policy dan tidak diasumsikan otomatis |
+| Order cancelled masih PREPARING/READY | Tidak diproses/diserahkan lagi. PREPARING menghasilkan event PREPARATION_STOPPED untuk KPI unit/nilai produk merchant terkait. READY restaurant dicatat sebagai food disposal; READY store sebagai grocery cancellation/return-to-inventory, keduanya tidak masuk KPI PREPARING |
 | Merchant menerima banyak order | Masing-masing punya p_mo, e_mo, q_mo, a_mo independen |
 | Driver diam | Tidak ada tambahan langkah, operating cost, atau emisi |
 | Dua pickup/delivery berjarak nol | Transisi tetap terbatas satu cabang per tick; tidak ada langkah fiktif |
-| Record terminal diproses ulang | Tidak ada revenue atau compensation event ganda |
+| Record terminal diproses ulang | Tidak ada revenue atau event pembatalan ganda; KPI unit/nilai produk tidak bertambah |
 | Hari berakhir dengan pekerjaan tersisa | Record tetap diarsipkan; tidak dipaksa COMPLETED atau CANCELLED |
 
 Pemeriksaan ini mencakup hubungan pembaca/penulis state, definisi notasi, alur lintas agen, dan skenario batas. Validasi empiris, kalibrasi demand, dan pengujian implementasi simulator berada di luar paket dokumentasi ini.

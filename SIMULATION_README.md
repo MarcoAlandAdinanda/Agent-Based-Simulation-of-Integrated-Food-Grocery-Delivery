@@ -10,10 +10,10 @@ yang disetujui; seluruh pilihan tersebut juga tersimpan dalam metadata setiap ru
 
 ## Menjalankan
 
-Gunakan environment conda `abms` yang sudah tersedia, dari direktori proyek:
+Gunakan environment conda `food-grocery-integration` yang sudah tersedia, dari direktori proyek:
 
 ```powershell
-conda activate abms
+conda activate food-grocery-integration
 python -B src/simulation_engine.py --p-integration 0.5
 python -B src/simulation_visualizer.py --p-integration 0.5
 ```
@@ -52,8 +52,8 @@ dengan akhiran `_reset_1`, `_reset_2`, dan seterusnya.
 | `orders.csv` | Semua order, timestamp, quote pembayaran, status dan settlement |
 | `components.csv` | Komponen food/grocery, persiapan, handover, dan event pembatalan |
 | `drivers.csv` | Posisi/status akhir, pekerjaan, perjalanan, utilisasi, revenue dan profit |
-| `merchants.csv` | Posisi/status akhir, komponen, event pembatalan dan revenue merchant |
-| `summary.json` | Rekap akhir/parsial dengan keterangan kompensasi |
+| `merchants.csv` | Posisi/status akhir, komponen, event pembatalan, KPI pembatalan PREPARING dan revenue merchant |
+| `summary.json` | Rekap akhir/parsial termasuk agregat KPI pembatalan restaurant/store |
 | `metadata.json` | Konfigurasi, seed, versi library, hash input/PDF, kebijakan dan jadwal demand |
 
 Satu hari menghasilkan 1440 record KPI, dengan label tick 0 sampai 1439, serta
@@ -87,9 +87,44 @@ disimpan sebagai string desimal agar presisi terjaga; CSV menyimpan teks desimal
 langsung. Dashboard membulatkan tampilan saja. Emisi menggunakan unit model
 PDF (60 per perpindahan), tanpa asumsi tambahan tentang satuan massa.
 
-Kompensasi pembatalan dicatat `UNRESOLVED`, nominal belum diketahui, dan tidak
-ada transaksi kompensasi yang diposting. Revenue/profit yang dilaporkan belum
-memperhitungkan kompensasi. Rumus pajak dan revenue adalah asumsi model PDF.
+### KPI pembatalan saat persiapan
+
+Setiap restaurant/store memiliki dua KPI kumulatif, tersedia pada snapshot
+merchant dan `merchants.csv`:
+
+- `preparing_cancelled_units`: jumlah komponen yang dibatalkan saat masih
+  `PREPARING`. Satu komponen food/grocery dihitung sebagai satu unit.
+- `preparing_cancelled_product_value`: jumlah nilai penuh `item_value` dari
+  komponen tersebut, dalam rupiah sebelum pajak, ongkir, dan komisi. Produk
+  bernilai Rp0 tetap menambah satu unit.
+
+KPI dihitung dari event `PREPARATION_STOPPED` yang tersimpan pada komponen,
+sehingga pembacaan atau ekspor berulang tidak menggandakan hitungan.
+`components.csv` menyimpan merchant ID, nilai produk, dan event sebagai jejak
+pencatatan. Pada order integrated, status food/grocery dievaluasi independen;
+hanya merchant dengan komponen yang masih PREPARING yang dihitung. Pembatalan
+READY tetap tercatat sebagai food disposal atau grocery return.
+
+`kpi_ticks.csv` dan `summary.json` menyediakan agregat terpisah dengan awalan
+`restaurant_` dan `store_` untuk kedua nama KPI tersebut. Tanpa pembatalan
+PREPARING, jumlah unit dan nilai produk adalah nol. Snapshot/ekspor parsial
+menggunakan seluruh event yang sudah terjadi sampai waktu tersebut.
+
+Pembatalan customer mendahului pembaruan merchant: jika pembatalan bertepatan
+dengan tick persiapan selesai dan komponen masih PREPARING, komponen dihitung.
+Rata-rata persiapan baseline adalah 15 menit untuk food dan 20 menit untuk
+grocery, sedangkan timeout 60 menit. KPI ini dapat bernilai nol walaupun ada
+pembatalan READY.
+
+Ini adalah pencatatan nilai produk yang dibatalkan sebagai KPI agen; tidak ada
+mekanisme pembayar, pembayaran kompensasi, atau refund. KPI tidak mengubah
+revenue/profit. Rumus pajak dan revenue tetap mengikuti asumsi model PDF.
+
+Metadata menggunakan `schema_version: 2`. Field compensation lama pada order,
+komponen, merchant, dan rekap diganti dengan KPI serta kebijakan
+`cancellation_accounting`; status UNRESOLVED untuk compensation tidak dipakai
+lagi. Hasil simulasi lama tetap tersimpan dengan skema sebelumnya dan tidak
+ditimpa. Konsumen ekspor perlu membaca versi skema dalam `metadata.json`.
 
 ## Batas waktu dan reproduksibilitas
 

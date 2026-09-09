@@ -1,0 +1,5 @@
+order_id,merchant_id,kind,created_tick,preparation_duration,item_value,status,ready_tick,handed_over_tick,cancelled_tick,cancellation_event,settled_revenue,planned_ready_tick,order_status,compensation_status
+1,28,FOOD,16,18,38419,HANDED_OVER,34,49,,,0,34,ASSIGNED,NOT_APPLICABLE
+2,34,FOOD,33,19,43277,READY,52,,,,0,52,ASSIGNED,NOT_APPLICABLE
+2,42,GROCERY,33,20,77072,READY,53,,,,0,53,ASSIGNED,NOT_APPLICABLE
+3,37,FOOD,46,22,30694,PREPARING,,,,,0,68,ASSIGNED,NOT_APPLICABLE

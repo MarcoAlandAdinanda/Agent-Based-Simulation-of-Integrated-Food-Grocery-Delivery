@@ -118,7 +118,7 @@ class GridVisualizer:
                          "Solid: active target    Dashed: remaining route    Merchant outline: active components",
                          fontsize=8.2, color="#555555")
         self.footer = self.figure.text(0.06, 0.025,
-                                      "Compensation UNRESOLVED: financial results exclude compensation.",
+                                      "",
                                       fontsize=8.2, color="#555555")
         self._setup_controls()
         self._close_connection = self.figure.canvas.mpl_connect("close_event", self._on_close)
@@ -245,7 +245,7 @@ class GridVisualizer:
         self._exported = True
         self.export_error = None
         print(f"{self.model.summary()['run_status']} results: {self.last_export_path}")
-        self.footer.set_text("Results exported. Compensation UNRESOLVED; financial results exclude compensation.")
+        self.footer.set_text("Results exported.")
         return True
 
     def _finish_run(self):
@@ -319,7 +319,7 @@ class GridVisualizer:
         self._run_index += 1
         self._exported = False
         self.last_export_path = None
-        self.footer.set_text("Reset with the same inputs and seed. Compensation remains UNRESOLVED.")
+        self.footer.set_text("Reset with the same inputs and seed.")
         self._refresh_artists()
         self.figure.canvas.draw_idle()
 

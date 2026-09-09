@@ -6,9 +6,9 @@
 
 Mengorkestrasi satu hari simulasi integrated food–grocery delivery. Prosedur ini adalah satu-satunya pemilik loop waktu. Customer, Merchant, dan Driver masing-masing menerima satu aktivasi pada setiap tick, dengan penulisan state langsung terlihat oleh fase berikutnya.
 
-**Input wajib:** p_I, profil hourly demand 𝓗 dari CSV, kebijakan pemilihan restaurant/store, serta parameter default pada notasi global. Untuk KPI moneter lengkap, tambahkan kebijakan `TariffDistance`. `CompensationPolicy` bersifat opsional; jika belum ditetapkan, eligibility/nominal/pembayar compensation dilaporkan `UNRESOLVED` dan tidak diasumsikan otomatis untuk restaurant maupun store.
+**Input wajib:** p_I, profil hourly demand 𝓗 dari CSV, kebijakan pemilihan restaurant/store, serta parameter default pada notasi global. Untuk KPI moneter lengkap, tambahkan kebijakan `TariffDistance`. Pencatatan pembatalan sudah ditetapkan: setiap restaurant/store mencatat unit serta nilai produk yang dibatalkan saat PREPARING sebagai KPI agen, tanpa mekanisme pembayaran.
 
-**Output:** record seluruh order, histori agen, KPI per tick dan agregat satu hari, compensation events/status, serta konfigurasi/seed/input skenario yang dipakai. Jika `TariffDistance` atau `CompensationPolicy` belum tersedia, field yang bergantung pada kebijakan tersebut diberi `UNRESOLVED`, bukan nol atau asumsi default.
+**Output:** record seluruh order, histori agen, KPI per tick dan agregat satu hari, event pembatalan serta KPI unit/nilai produk PREPARING per merchant, serta konfigurasi/seed/input skenario yang dipakai. Jika `TariffDistance` belum tersedia, field yang bergantung pada kebijakan tarif tersebut diberi `UNRESOLVED`. KPI pembatalan PREPARING bernilai nol jika tidak ada event yang memenuhi syarat.
 
 ## 2. Kontrak operasi persiapan
 
@@ -44,11 +44,11 @@ Generation membuat satu order AVAILABLE per Customer. Kedua komponen integrated 
 
 ```text
 ALGORITHM 1: Main Simulation Procedure
-INPUT: pI, H, MerchantSelection, optional TariffDistance, CompensationPolicy;
+INPUT: pI, H, MerchantSelection, optional TariffDistance;
        defaults T=1440, z=42, X=50, Y=50, DF=300,
                 ND=5, NR=35, NS=15, NM=50, tau=60
 OUTPUT: order archive, agent records, per-tick and daily KPIs,
-        compensation events/status, scenario and configuration
+        cancellation events and merchant PREPARING cancellation KPIs, scenario and configuration
 
 REQUIRE 0 <= pI <= 1
 REQUIRE NR + NS = NM and a valid 24-hour demand profile H
@@ -154,7 +154,10 @@ FOR t ← 0 TO T - 1 DO
         settled[o] ← TRUE
     END FOR
 
-    record state counts, all movement totals, and compensation events/status
+    record state counts, all movement totals, and cancellation events
+    record each merchant's preparing_cancelled_units and preparing_cancelled_product_value
+        derived from its PREPARATION_STOPPED events
+    record separate restaurant/store sums of both cancellation KPIs
     // Movement cost/emissions were already accumulated inside MoveOneStep.
 
     // 7. ADVANCE: the FOR loop advances t exactly once; no extra t ← t + 1.
@@ -194,7 +197,8 @@ return outputs and configuration, with unresolved fields explicitly labelled
 | Operating cost / emission | 200 N_d^move / 60 N_d^move, termasuk pekerjaan belum selesai |
 | Revenue | Jumlah record COMPLETED yang settled; RM dijumlahkan per merchant–order |
 | Profit Driver | Revenue completed order milik Driver − seluruh operating cost; UNRESOLVED jika revenue belum dapat dihitung |
-| Compensation | Jumlah event per merchant–order; nominal dan pembayar belum ditentukan |
+| Preparing cancelled units | Jumlah komponen dengan event PREPARATION_STOPPED per merchant; satu komponen = satu unit; READY tidak dihitung |
+| Preparing cancelled product value | Jumlah nilai penuh item_value komponen yang dibatalkan saat PREPARING, rupiah sebelum pajak/ongkir/komisi; hanya KPI agen |
 
 Pada snapshot akhir, pickup waiting order yang masih berlangsung dilaporkan sebagai nilai tersimpan ditambah counter aktif `wF[d]` atau `wG[d]`; jangan memasukkan counter aktif lagi setelah sudah ditransfer ke record order. Rata-rata hanya memakai observasi yang relevan dengan denominator yang disebutkan; jika tidak ada observasi, laporkan N/A.
 
