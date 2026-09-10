@@ -1,0 +1,6 @@
+driver_id,x,y,state,current_order_id,assigned_order_count,delivered_order_count,completed_order_count,movement_count,travel_distance_km,operating_cost,emission_units,busy_ticks,utilization,food_pickup_wait_ticks_so_far,grocery_pickup_wait_ticks_so_far,revenue,profit
+1,42,11,IDLE,,3,3,3,157,78.5,31400,9420,172,0.5477707006369427,0,7,56000.00,24600.00
+2,47,38,IDLE,,1,1,1,67,33.5,13400,4020,70,0.2229299363057325,0,0,27600.00,14200.00
+3,21,46,IDLE,,3,3,3,121,60.5,24200,7260,127,0.40445859872611467,0,0,42000.00,17800.00
+4,13,41,IDLE,,0,0,0,0,0.0,0,0,0,0.0,0,0,0,0
+5,37,17,IDLE,,1,1,1,56,28.0,11200,3360,76,0.24203821656050956,0,17,25200.00,14000.00
