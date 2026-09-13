@@ -1,1 +1,5 @@
 dataset/all_waybill_info_meituan_0322.csv
+
+# Local documentation compiler, package cache, and rendered QA output.
+tmp/tools/
+tmp/pdfs/documentation_build/

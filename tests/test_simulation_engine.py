@@ -1,6 +1,7 @@
 """Behavior checks against the PDF and the approved implementation decisions."""
 
 import csv
+import hashlib
 import io
 import json
 from decimal import Decimal
@@ -14,7 +15,7 @@ import numpy as np
 from src.simulation_engine import (
     ComponentStatus, CustomerState, DriverState, HORIZON, IntegratedDeliveryModel,
     MerchantState, OrderStatus, OrderType, SimulationConfig, build_demand_schedule,
-    chebyshev, load_hourly_weights, merchant_revenue,
+    manhattan, load_hourly_weights, merchant_revenue, SPECIFICATION_PDF,
 )
 
 
@@ -341,7 +342,35 @@ class MatchingMovementFinanceTests(unittest.TestCase):
         model.drivers[0].step()
         self.assertEqual(model.drivers[0].current_order_id, second.order_id)
 
-    def test_movement_steps_diagonal_cost_and_boundary(self):
+    def test_manhattan_distance(self):
+        for start, target, expected in (
+            ((0, 0), (0, 0), 0), ((0, 0), (5, 0), 5),
+            ((0, 0), (0, 5), 5), ((0, 0), (3, 4), 7),
+            ((0, 0), (49, 49), 98), ((3, 7), (6, 2), 8),
+        ):
+            with self.subTest(start=start, target=target):
+                self.assertEqual(manhattan(start, target), expected)
+                self.assertEqual(manhattan(target, start), expected)
+
+    def test_matching_uses_manhattan_not_straight_line_or_diagonal_steps(self):
+        for probability in (0, 1):
+            with self.subTest(probability=probability):
+                model = fixture_model(probability)
+                colocate(model)
+                first, second = fixture_order(model), fixture_order(model)
+                merchants = model.stores if probability else model.restaurants
+                for order, merchant, position in zip(
+                    (first, second), merchants[:2], ((3, 3), (5, 0))
+                ):
+                    component = order.grocery if probability else order.food
+                    del model.merchants_by_id[component.merchant_id].components[order.order_id]
+                    component.merchant_id = merchant.unique_id
+                    merchant.components[order.order_id] = component
+                    model.grid.move_agent(merchant, position)
+                model.drivers[0].step()
+                self.assertEqual(model.drivers[0].current_order_id, second.order_id)
+
+    def test_movement_steps_orthogonal_cost_and_boundary(self):
         model = fixture_model()
         colocate(model)
         order = fixture_order(model)
@@ -350,23 +379,91 @@ class MatchingMovementFinanceTests(unittest.TestCase):
         driver = model.drivers[0]
         driver.step()
         self.assertEqual(driver.movement_count, 0)
-        for _ in range(4):
+        for step in range(7):
             before = driver.pos
             driver.step()
-            self.assertLessEqual(chebyshev(before, driver.pos), 1)
+            self.assertEqual(manhattan(before, driver.pos), 1)
+            if step == 0:
+                # Euclidean score favors the larger remaining coordinate gap.
+                self.assertEqual(driver.pos, (0, 1))
         self.assertEqual(driver.pos, (3, 4))
-        self.assertEqual(driver.movement_count, 4)
-        self.assertEqual(order.first_pickup_moves, 4)
-        self.assertEqual(model._driver_row(driver)["operating_cost"], Decimal(800))
-        self.assertEqual(model._driver_row(driver)["emission_units"], 240)
+        self.assertEqual(driver.movement_count, 7)
+        self.assertEqual(order.first_pickup_moves, 7)
+        self.assertEqual(model._driver_row(driver)["travel_distance_km"], Decimal("3.5"))
+        self.assertEqual(model._driver_row(driver)["operating_cost"], Decimal(1400))
+        self.assertEqual(model._driver_row(driver)["emission_units"], 420)
+        # Unlike Manhattan score plus tuple tie-breaking, Euclidean favors x here.
+        model.grid.move_agent(driver, (0, 0))
+        model.grid.move_agent(merchant, (4, 3))
+        driver.state = DriverState.FOOD_TRAVEL
+        driver.step()
+        self.assertEqual(driver.pos, (1, 0))
         model.grid.move_agent(driver, (49, 49))
         model.grid.move_agent(merchant, (0, 0))
         driver.state = DriverState.FOOD_TRAVEL
         driver.step()
-        self.assertEqual(driver.pos, (48, 48))
+        self.assertEqual(driver.pos, (48, 49))
+        for _ in range(97):
+            before = driver.pos
+            driver.step()
+            self.assertEqual(manhattan(before, driver.pos), 1)
+            self.assertTrue(all(0 <= coordinate < 50 for coordinate in driver.pos))
+        self.assertEqual(driver.pos, (0, 0))
+        moves = driver.movement_count
+        driver.state = DriverState.FOOD_TRAVEL
+        driver.step()  # Zero-distance arrival still enters pickup without moving.
+        self.assertEqual(driver.state, DriverState.FOOD_PICKUP)
+        driver.step()  # Waiting for handover also adds no movement.
+        self.assertEqual(driver.movement_count, moves)
+
+    def test_actual_legs_partial_export_and_billable_distance(self):
+        for probability in (0, 1):
+            with self.subTest(probability=probability):
+                model = fixture_model(probability)
+                colocate(model)
+                for restaurant in model.restaurants:
+                    model.grid.move_agent(restaurant, (1, 1))
+                for store in model.stores:
+                    model.grid.move_agent(store, (3, 1))
+                order = fixture_order(model, customer_pos=(4, 3))
+                quoted = order.billable_distance_km
+                model.step()  # Claim.
+                driver = model.drivers_by_id[order.assigned_driver_id]
+                model.step()  # One actual step toward first pickup.
+                self.assertEqual(order.first_pickup_moves, 1)
+                self.assertEqual(order.billable_distance_km, quoted)
+                with TemporaryDirectory() as temporary:
+                    destination = model.export_results(Path(temporary) / "partial")
+                    with (destination / "orders.csv").open(newline="", encoding="utf-8") as handle:
+                        row = next(csv.DictReader(handle))
+                    self.assertEqual(Decimal(row["travel_distance_km"]), Decimal("0.5"))
+                    self.assertEqual(Decimal(row["billable_distance_km"]), quoted)
+                    self.assertEqual(Decimal(row["driver_operating_cost"]), Decimal(200))
+                    self.assertEqual(int(row["emission_units"]), 60)
+                    metadata = json.loads((destination / "metadata.json").read_text())
+                    self.assertEqual(metadata["schema_version"], 2)
+                    self.assertEqual(metadata["policies"]["matching"],
+                                     "Manhattan to first merchant, creation tick, order ID")
+                    self.assertIn("Manhattan", metadata["policies"]["billable_distance"])
+                    self.assertIn("Von Neumann", metadata["policies"]["movement"])
+                    self.assertIn("squared Euclidean", metadata["policies"]["movement"])
+                    self.assertIn("(x, y)", metadata["policies"]["movement"])
+                    self.assertEqual(metadata["specification"]["sha256"],
+                                     hashlib.sha256(SPECIFICATION_PDF.read_bytes()).hexdigest())
+                for _ in range(30):
+                    model.step()
+                    if order.status == OrderStatus.COMPLETED:
+                        break
+                self.assertEqual(order.status, OrderStatus.COMPLETED)
+                self.assertEqual(order.first_pickup_moves, 4 if probability else 2)
+                self.assertEqual(order.store_to_restaurant_moves, 2 if probability else 0)
+                self.assertEqual(order.restaurant_to_customer_moves, 5)
+                self.assertEqual(driver.movement_count, order.movement_count)
+                self.assertEqual(model._order_row(order)["travel_distance_km"],
+                                 quoted + Decimal(order.first_pickup_moves) * Decimal("0.5"))
 
     def test_billable_legs_quotes_and_exact_settlement(self):
-        for probability, expected_steps in ((0, 3), (1, 5)):
+        for probability, expected_steps in ((0, 5), (1, 7)):
             with self.subTest(probability=probability):
                 model = fixture_model(probability)
                 for restaurant in model.restaurants:
@@ -376,7 +473,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                 with patch.object(model, "_normal_nonnegative_integer", side_effect=[0, 30000, 0, 50000]):
                     order = fixture_order(model, customer_pos=(4, 3))
                 self.assertEqual(order.billable_distance_km, Decimal(expected_steps) * Decimal("0.5"))
-                self.assertEqual(order.delivery_fee, Decimal(9500 if probability == 0 else 10500))
+                self.assertEqual(order.delivery_fee, Decimal(10500 if probability == 0 else 11500))
                 item_total = 30000 if probability == 0 else 80000
                 self.assertEqual(order.customer_payment, Decimal(item_total) * Decimal("1.1") + order.delivery_fee)
                 driver = model.drivers[0]

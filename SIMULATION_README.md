@@ -10,10 +10,10 @@ yang disetujui; seluruh pilihan tersebut juga tersimpan dalam metadata setiap ru
 
 ## Menjalankan
 
-Gunakan environment conda `food-grocery-integration` yang sudah tersedia, dari direktori proyek:
+Gunakan environment conda `abms` yang sudah tersedia, dari direktori proyek:
 
 ```powershell
-conda activate food-grocery-integration
+conda activate abms
 python -B src/simulation_engine.py --p-integration 0.5
 python -B src/simulation_visualizer.py --p-integration 0.5
 ```
@@ -31,6 +31,34 @@ melintasi seluruh baris hari, kemudian dinormalisasi. CSV default berisi tujuh h
 Ukuran grid 50x50, populasi 5 Driver / 35 Restaurant / 15 Store, 300 Customer,
 timeout 60 menit, dan horizon 1440 tick tetap. Tidak ada flag untuk mengubah
 baseline tersebut atau menjalankan multi-replikasi secara otomatis.
+
+## Jarak dan gerak empat arah
+
+Baseline 13 September 2026 menggunakan Manhattan, yaitu `abs(dx) + abs(dy)`,
+untuk matching ke merchant pertama (Restaurant untuk food-only, Store untuk
+integrated). Jarak sama diputuskan dengan waktu pembuatan lalu ID order.
+Driver bergerak satu sel horizontal atau vertikal; diagonal tidak diperbolehkan.
+Di antara empat tetangga dan sel saat ini yang berada di dalam grid, driver
+memilih skor Euclidean kuadrat terkecil terhadap target, lalu tuple `(x, y)`.
+Skor ini menentukan arah saja, bukan kilometer yang diakumulasikan.
+
+Jarak tarif adalah 0,5 kali jumlah Manhattan Restaurant–Customer dan, untuk
+integrated, Manhattan Store–Restaurant. Pickup pertama dari posisi driver tidak
+ditagihkan. Quote dibuat saat order lahir, dengan ongkir
+`9000 + 1000 * max(0, billable_distance_km - 1)` tanpa pembulatan kilometer.
+Sebaliknya, jarak aktual mencakup seluruh perpindahan yang sudah terjadi,
+termasuk pickup pertama dan perjalanan order yang belum selesai.
+
+Setiap perpindahan bernilai 0,5 km, biaya Rp200, dan emisi 60 unit model.
+Perjalanan `(0,0)` ke `(3,4)` membutuhkan 7 langkah: 3,5 km, Rp1.400, dan
+420 unit emisi. Menunggu tidak menambah jarak/biaya perjalanan/emisi.
+Jumlah langkah bukan total waktu pelayanan karena ada aktivasi claim,
+pickup, transisi state, dan acknowledgement.
+
+Ini merupakan abstraksi jalan ortogonal tanpa hambatan, bukan jaringan jalan
+nyata. Mode Chebyshev lama tidak tersedia; helper Python `manhattan()` menggantikan
+`chebyshev()` tanpa alias. Garis visualizer tetap penghubung antartarget, bukan
+jejak langkah. Hasil baseline baru dapat berbeda dari hasil diagonal lama.
 
 Visualizer juga menerima `--interval-ms` (default 50), `--hide-driver-ids`, dan
 `--hide-routes`. Matplotlib memerlukan backend GUI untuk jendela interaktif.
@@ -126,6 +154,11 @@ komponen, merchant, dan rekap diganti dengan KPI serta kebijakan
 lagi. Hasil simulasi lama tetap tersimpan dengan skema sebelumnya dan tidak
 ditimpa. Konsumen ekspor perlu membaca versi skema dalam `metadata.json`.
 
+Versi skema menyatakan struktur data, bukan baseline jarak. Baseline Manhattan
+tetap menggunakan skema 2 dan kolom yang sama; periksa `policies.matching`,
+`policies.billable_distance`, `policies.movement`, serta hash PDF untuk
+membedakan model pada ekspor lama dan baru. Ekspor lama tidak dimigrasikan.
+
 ## Batas waktu dan reproduksibilitas
 
 Urutan tick: generate, Customer, Store, Restaurant, Driver, resolve, KPI.
@@ -168,3 +201,10 @@ Pengujian memakai standard library `unittest`, tidak memerlukan pytest. Stack
 yang diperiksa: Python 3.14.7, Mesa 3.5.1, NumPy 2.5.2, pandas 3.0.5,
 Matplotlib 3.11.1. Daftar dependensi yang sama tersedia dalam
 `requirements-simulation.txt`.
+
+Validasi baseline Manhattan pada 13 September 2026: **39 pengujian lulus**
+(32 engine, 7 visualizer headless) dalam environment `abms` dengan versi di atas.
+Pemeriksaan seed 42 untuk `p_integration` 0, 0,5, dan 1 masing-masing menghasilkan
+300 order dan 1440 record KPI serta lolos rekonsiliasi status, jarak, dan keuangan.
+Hasil ilustratif lengkap dan bukti pengujian tercantum dalam PDF; bukan target
+kinerja atau hasil eksperimen multi-replikasi.

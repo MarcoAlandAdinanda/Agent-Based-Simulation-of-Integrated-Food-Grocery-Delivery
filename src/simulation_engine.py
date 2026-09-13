@@ -149,8 +149,9 @@ def build_demand_schedule(weights: np.ndarray, rng: np.random.Generator) -> tupl
     return hourly.tolist(), schedule.tolist()
 
 
-def chebyshev(a: tuple[int, int], b: tuple[int, int]) -> int:
-    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+def manhattan(a: tuple[int, int], b: tuple[int, int]) -> int:
+    """Minimum orthogonal steps on the unobstructed grid (PDF §1.7–1.8)."""
+    return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
 def merchant_revenue(item_value: int) -> Decimal:
@@ -379,7 +380,7 @@ class Driver(mesa.Agent):
         def rank(order):
             first = order.grocery if order.grocery is not None else order.food
             pos = self.model.merchants_by_id[first.merchant_id].pos
-            return chebyshev(self.pos, pos), order.created_tick, order.order_id
+            return manhattan(self.pos, pos), order.created_tick, order.order_id
         order = min(candidates, key=rank)
         order.status = OrderStatus.ASSIGNED
         order.assigned_driver_id = self.unique_id
@@ -388,13 +389,14 @@ class Driver(mesa.Agent):
         self.state = DriverState.GROCERY_TRAVEL if order.grocery is not None else DriverState.FOOD_TRAVEL
 
     def _move(self, order: Order, state: DriverState):
-        """PDF §1.8,1.17: squared Euclidean minimization has the same argmin."""
+        """PDF §1.8,1.17: choose an orthogonal step by squared Euclidean score."""
         target = self.target_pos
         if target is None:
             raise RuntimeError("A travelling driver must have a target.")
         x, y = self.pos
-        candidates = [(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
-                      if 0 <= x + dx < GRID_WIDTH and 0 <= y + dy < GRID_HEIGHT]
+        candidates = [(px, py) for px, py in ((x - 1, y), (x + 1, y), (x, y - 1),
+                                             (x, y + 1), (x, y))
+                      if 0 <= px < GRID_WIDTH and 0 <= py < GRID_HEIGHT]
         best = min(candidates, key=lambda p: ((target[0] - p[0]) ** 2 + (target[1] - p[1]) ** 2, p))
         if best != self.pos:
             self.model.grid.move_agent(self, best)
@@ -407,7 +409,7 @@ class Driver(mesa.Agent):
                 order.first_pickup_moves += 1
 
     def step(self):
-        """Algorithm 1 lines 101-150: execute exactly the initial state branch."""
+        """PDF Algorithm 1: execute exactly the initial state branch."""
         initial_state = self.state
         if initial_state == DriverState.IDLE:
             self._claim_order()
@@ -510,9 +512,9 @@ class IntegratedDeliveryModel(mesa.Model):
         order = Order(order_id, customer.unique_id, tuple(customer.pos),
                       OrderType.INTEGRATED if integrated else OrderType.FOOD_ONLY,
                       self.tick_counter, food, grocery)
-        billable_steps = chebyshev(restaurant.pos, customer.pos)
+        billable_steps = manhattan(restaurant.pos, customer.pos)
         if store is not None:
-            billable_steps += chebyshev(store.pos, restaurant.pos)
+            billable_steps += manhattan(store.pos, restaurant.pos)
         order.billable_distance_km = billable_steps * KM_PER_STEP
         order.delivery_fee = Decimal(9000) + Decimal(1000) * max(ZERO, order.billable_distance_km - 1)
         item_total = sum(c.item_value for c in order.components)
@@ -762,8 +764,9 @@ class IntegratedDeliveryModel(mesa.Model):
                 "hour_allocation": "largest remainder; earlier hour wins ties",
                 "minute_allocation": "divmod; random distinct minute slots for remainder",
                 "ready_tick": "created_tick + preparation_duration (zero allowed)",
-                "matching": "Chebyshev to first merchant, creation tick, order ID",
-                "billable_distance": "0.5 * (Restaurant-Customer steps + Store-Restaurant steps if integrated)",
+                "matching": "Manhattan to first merchant, creation tick, order ID",
+                "billable_distance": "0.5 * (Manhattan Restaurant-Customer + Manhattan Store-Restaurant if integrated)",
+                "movement": "Von Neumann four-direction neighbors and current cell; squared Euclidean to target, then (x, y)",
                 "cancellation_accounting": "PREPARING only; merchant unit/product-value KPIs; no payment postings",
                 "replications": 1,
                 "horizon": "hard stop after tick 1439; no drain or forced terminal status",

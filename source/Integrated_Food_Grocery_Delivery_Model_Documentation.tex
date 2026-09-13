@@ -1,14 +1,14 @@
 % Compile from the project root; see source/BUILD_DOCUMENTATION.md.
-% Reviewed code is unchanged. This is a reconstructed, editable LaTeX source.
+% Manhattan baseline edition; editable LaTeX source, 13 September 2026.
 \documentclass[10pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage[margin=18mm]{geometry}
-\usepackage{amsmath,amssymb,array,longtable,booktabs,graphicx,lscape}
+\usepackage{amsmath,amssymb,array,longtable,booktabs,graphicx,pdflscape}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,shapes.geometric,positioning,calc}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Implementation review and model baseline, 8 September 2026}}
+\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan movement baseline, 13 September 2026}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{5pt}
 \setlength{\tabcolsep}{5pt}
@@ -22,7 +22,7 @@
 \newcommand{\st}[1]{\texttt{\detokenize{#1}}}
 \newcommand{\engine}{\texttt{simulation\_engine.py}}
 \newcommand{\visualizer}{\texttt{simulation\_visualizer.py}}
-\newenvironment{widepage}{\clearpage\pdfpageattr{/Rotate 90}\begin{landscape}}{\end{landscape}\clearpage\pdfpageattr{}}
+\newenvironment{widepage}{\clearpage\begin{landscape}}{\end{landscape}\clearpage}
 \newcounter{algline}
 \newcommand{\al}[2]{\stepcounter{algline}\thealgline: & \hspace*{#1em}#2\\}
 \tikzset{state/.style={draw,rectangle,minimum height=8mm,align=center,font=\bfseries\small,text width=30mm},action/.style={draw,trapezium,trapezium left angle=75,trapezium right angle=105,align=center,font=\small,text width=31mm,minimum height=8mm},decision/.style={draw,diamond,aspect=2,align=center,font=\small,inner sep=1.2pt,text width=24mm},event/.style={action,dashed},flow/.style={-{Stealth[length=2mm]},thin},note/.style={align=center,font=\footnotesize,text width=48mm}}
@@ -31,9 +31,9 @@
 \begin{center}
 {\Large\bfseries Integrated Food--Grocery Delivery ABM Documentation}\\[4pt]
 Simulation procedure, model specification baseline, agent flowcharts, and interaction matrix\\[3pt]
-{\small Implementation review edition: 8 September 2026}\par
+{\small Manhattan baseline edition: 13 September 2026}\par
 \end{center}
-This edition synchronizes the specification with the two reviewed scripts and adds the visualizer, interfaces, export contract, and review evidence. The scripts and project tests are unchanged. The document describes implemented behavior; model assumptions are not empirical validation or platform policy. Confirmed export-recovery defects are recorded separately in Appendix~\ref{sec:findings}.
+This edition implements Manhattan matching and tariff distance with four-direction movement guided by squared Euclidean distance. Engine tests and validation evidence are updated; the visualizer uses the same engine. The document describes implemented behavior, not empirical validation or platform policy. Export-recovery findings from 8 September 2026 are retained as historical evidence in Appendix~\ref{sec:findings}.
 
 \begin{longtable}{P{18mm}P{77mm}P{66mm}}
 \caption{Notation and current values used in the simulation procedure}\label{tab:notation}\\
@@ -54,7 +54,7 @@ $c,o$ & Customer and its unique Order. & 300 Customers/day; one food-containing 
 $I_o,p_I$ & Integration indicator and probability. & $I_o\sim\mathrm{Bernoulli}(p_I)$; $p_I\in[0,1]$ is required, with no default.\\
 $b_o$ & Creation tick of order $o$. & Timestamp used in $t-b_o$.\\
 $d,m$ & Activated Driver and first pickup Merchant. & Restaurant for food-only; Store for integrated.\\
-$D(a,b)$ & Chebyshev distance in grid steps. & $\max(|x_a-x_b|,|y_a-y_b|)$.\\
+$D(a,b)$ & Manhattan distance in orthogonal grid steps. & $|x_a-x_b|+|y_a-y_b|$.\\
 $D_{d,o}$ & Matching distance to first Merchant. & $D(d,m)$, then FIFO, then order ID.\\
 $(x_a,y_a)$ & Coordinates of agent $a$. & Integers 0--49 on each axis.\\
 $L_o$ & Billable distance in km. & Merchant-to-Customer legs only; see \S1.16.\\
@@ -69,6 +69,8 @@ $N_d^{\rm move}$ & Actual cell changes by Driver $d$. & Includes travel to the f
 This algorithm describes one implemented invocation. An external experiment may repeat it over configurations and seeds; neither CLI performs those outer loops. The named stages below correspond to \code{IntegratedDeliveryModel.step}; the domain clock is \code{tick_counter}, not Mesa's internal step count. Pseudocode line numbers are local to this edition, not Python line numbers.
 
 \small
+\begingroup
+\renewcommand{\theHtable}{algorithm.\arabic{table}}% Unique PDF anchor for the unnumbered algorithm.
 \begin{longtable}{@{}r P{158mm}@{}}
 \toprule Line & Procedure\\\midrule\endfirsthead
 \toprule Line & Algorithm 1 (continued)\\\midrule\endhead
@@ -88,7 +90,7 @@ This algorithm describes one implemented invocation. An external experiment may 
 \al{2}{If integrated, draw grocery preparation duration, then grocery item value.}
 \al{2}{Create component records in \st{PREPARING}; attach them to their Merchants.}
 \al{2}{Create one \st{AVAILABLE} order; link Customer, food, and optional grocery.}
-\al{2}{Calculate billable distance, delivery-fee quote, tax, and customer-payment quote.}
+\al{2}{Calculate Manhattan billable distance, delivery-fee quote, tax, and customer-payment quote.}
 \al{2}{Retain order in both historical and active order collections.}
 \al{1}{\textbf{end for}}
 \al{1}{\textbf{Update Customers}}
@@ -127,7 +129,7 @@ This algorithm describes one implemented invocation. An external experiment may 
 \al{2}{\textbf{else}}
 \al{3}{Increment busy ticks by one.}
 \al{3}{\textbf{if} initial state is \st{GROCERY_TRAVEL} or \st{FOOD_TRAVEL}:}
-\al{4}{Choose feasible Moore-neighborhood/current cell minimizing squared target distance.}
+\al{4}{Choose a feasible four-direction neighbor/current cell by squared Euclidean score, then $(x,y)$.}
 \al{4}{Move if cell changes; increment Driver and corresponding order-leg movement counts.}
 \al{4}{If target is reached, enter corresponding pickup state and record arrival tick.}
 \al{3}{\textbf{else if} initial state is \st{GROCERY_PICKUP}:}
@@ -135,7 +137,7 @@ This algorithm describes one implemented invocation. An external experiment may 
 \al{3}{\textbf{else if} initial state is \st{FOOD_PICKUP}:}
 \al{4}{If food is \st{HANDED_OVER}, enter \st{DELIVER}; otherwise add one food wait tick.}
 \al{3}{\textbf{else if} initial state is \st{DELIVER}:}
-\al{4}{Move at most one step toward Customer; count an actual movement if made.}
+\al{4}{Use the same four-direction Euclidean rule toward Customer; count an actual movement if made.}
 \al{4}{If Customer location is reached, require all components \st{HANDED_OVER}.}
 \al{4}{Then set order \st{DELIVERED}, record tick, set Driver \st{IDLE}, clear current order.}
 \al{4}{Retain the order's historical assigned-Driver ID for later settlement.}
@@ -156,6 +158,7 @@ This algorithm describes one implemented invocation. An external experiment may 
 \al{0}{Do not drain, extend the horizon, or force unfinished orders to terminal states.}
 \bottomrule
 \end{longtable}
+\endgroup
 \addtocounter{table}{-1}% The uncaptioned algorithm is not a numbered table.
 \normalsize
 
@@ -217,13 +220,17 @@ Component statuses are \st{PREPARING}, \st{READY}, \st{HANDED_OVER} and \st{CANC
 
 \subsection{Driver Matching / Check Order}
 There is no Dispatcher. Each activated \st{IDLE} Driver searches all active \st{AVAILABLE} orders and accepts its selected order deterministically. The first pickup Merchant $m$ is the Restaurant for food-only and the Store for integrated orders. Rank candidates lexicographically by
-\[\bigl(D_{d,o},b_o,\mathrm{order\_id}\bigr),\qquad D_{d,o}=\max(|x_d-x_m|,|y_d-y_m|).\]
+\[\bigl(D_{d,o},b_o,\mathrm{order\_id}\bigr),\qquad D_{d,o}=|x_d-x_m|+|y_d-y_m|.\]
 Assignment updates shared status immediately, so a later Driver in the same tick cannot claim that order. Ties are resolved by creation tick (FIFO), then smallest order ID. Claiming consumes the activation; travel begins on a later tick.
 
 \subsection{Driver Movement}
-In a travel branch, evaluate the eight neighboring cells and current cell, retaining feasible in-grid positions. Choose the cell minimizing squared Euclidean distance to the target; coordinate tuple $(x,y)$ breaks a tie deterministically. Squaring has the same minimizer as Euclidean distance. Move at most one cell step, including diagonal movement.
-\[N^{\rm move}(a,b)=\max(|x_a-x_b|,|y_a-y_b|),\qquad 1\text{ actual step}=0.5\text{ km}.\]
-For an unobstructed leg, this is the movement count, not total service duration. Claim, state transitions, pickup and acknowledgement introduce additional activations. Even a zero-distance leg uses its travel branch to recognize arrival. All actual cell changes, including diagonals, use the same modeled length, consistent with the conceptual 30 km/h speed. Stationary activations add no travel distance.
+In a travel branch, evaluate the four orthogonal neighbors and current cell (Von Neumann neighborhood), retaining positions inside the non-toroidal grid. For current position $(x,y)$, candidates are $(x-1,y)$, $(x+1,y)$, $(x,y-1)$, $(x,y+1)$ and $(x,y)$. Choose the candidate $p$ minimizing the squared Euclidean score to target $t$:
+\[Q(p,t)=(x_p-x_t)^2+(y_p-y_t)^2.\]
+Coordinate tuple $(x,y)$ breaks a tie deterministically. Squaring preserves the Euclidean minimizer, so no square root or additional random draw is needed. Move at most one orthogonal step; diagonal movement is not permitted. $Q$ selects direction only and is never accumulated as traveled kilometers.
+\[N^{\rm move}(a,b)=|x_a-x_b|+|y_a-y_b|,\qquad 1\text{ actual step}=0.5\text{ km}.\]
+For an unobstructed leg, this is the movement count, not total service duration. Claim, state transitions, pickup and acknowledgement introduce additional activations. Even a zero-distance leg uses its travel branch to recognize arrival. Every actual orthogonal step uses the same modeled length, consistent with the conceptual 30 km/h speed. Stationary activations add no travel distance.
+
+For example, $(0,0)\rightarrow(3,4)$ requires seven moves: 3.5 km, Rp1,400 operating cost and 420 emission model units. From $(49,49)$ toward $(0,0)$, equal Euclidean scores are resolved to $(48,49)$. This is an unobstructed orthogonal-road abstraction, not a measured street network. The former diagonal baseline required four moves for the first example. Changing the baseline can change matching, travel/service duration, tariff and delivered-order counts; no legacy mode is exposed.
 
 \subsection{Driver States and State Execution}
 The Driver states are \st{IDLE}, \st{GROCERY_TRAVEL}, \st{GROCERY_PICKUP}, \st{FOOD_TRAVEL}, \st{FOOD_PICKUP}, and \st{DELIVER}. Only the branch active at the beginning of an activation executes. A Driver can hold one operational order; it clears \code{current_order_id} immediately upon delivery and becomes idle. The delivered Order retains \code{assigned_driver_id} as historical attribution.
@@ -288,7 +295,7 @@ For food-only orders $C_o^G=0$. Clamping negative draws and taking the ceiling a
 \subsection{Tax, Customer Payment, and Delivery Fee}
 Let $r_o$, $g_o$, and $c_o$ be Restaurant, Store, and Customer positions. The implemented billable distance is
 \[L_o=0.5\bigl[D(r_o,c_o)+I_oD(g_o,r_o)\bigr]\quad\text{km},\]
-where the Store term is used only for integrated orders. Driver-to-first-Merchant travel is excluded. This is a quote calculated at order creation from stationary endpoint coordinates.
+where $D$ is Manhattan distance in grid steps and the Store term is used only for integrated orders. Driver-to-first-Merchant travel is excluded. This is a quote calculated at order creation from stationary endpoint coordinates.
 \[
 C_o=C_o^F+C_o^G,\qquad \mathrm{Tax}_o=0.10C_o,\qquad
 F_o^{\rm del}=9000+1000\max(0,L_o-1),
@@ -297,7 +304,7 @@ F_o^{\rm del}=9000+1000\max(0,L_o-1),
 There is no ceiling to whole billed kilometers: $L_o=1.5$ gives Rp9,500 and $L_o=2.5$ gives Rp10,500. The minimum is Rp9,000. \code{customer_payment} is a quote, including on unfinished or cancelled orders; \code{settled_customer_payment} sums quotes only for settled completed orders. The tax and tariff remain model assumptions, not verified platform policy.
 
 \subsection{Driver Operating Cost and Emission}
-At Rp400/km and 0.5 km/step, each actual cell change costs Rp200. Emission is 60 model units per actual step, with no physical mass unit inferred. Costs and emissions include travel to the first pickup and all later legs, even for orders unfinished at the horizon. Waiting and stationary activations generate neither. Thus
+At Rp400/km and 0.5 km/orthogonal step, each actual cell change costs Rp200. Emission is 60 model units per actual step, with no physical mass unit inferred. Costs and emissions include travel to the first pickup and all later legs, even for orders unfinished at the horizon. Waiting and stationary activations generate neither. Thus
 \[\mathrm{distance}_d=0.5N_d^{\rm move},\quad \mathrm{cost}_d=200N_d^{\rm move},\quad \mathrm{emission}_d=60N_d^{\rm move}.\]
 
 \subsection{Revenue and Profit}
@@ -362,7 +369,7 @@ Rectangles denote states; parallelograms denote actions; diamonds denote decisio
 \node[state] (idle) at (3,-1.25) {IDLE};
 \node[action] (check) at (3,-2.5) {Search available orders};
 \node[decision] (found) at (3,-4.05) {Order found?};
-\node[action,text width=42mm] (claim) at (3,-5.65) {Rank distance/FIFO/ID; claim; busy tick +1};
+\node[action,text width=42mm] (claim) at (3,-5.65) {Rank Manhattan/FIFO/ID; claim; busy tick +1};
 \node[decision] (integ) at (3,-7.35) {Integrated?};
 \node[state,text width=27mm,font=\bfseries\footnotesize] (gt) at (1,-9) {GROCERY\\TRAVEL};
 \node[state,text width=27mm,font=\bfseries\footnotesize] (ft) at (5,-9) {FOOD\\TRAVEL};
@@ -375,7 +382,7 @@ Rectangles denote states; parallelograms denote actions; diamonds denote decisio
 \draw[flow] (integ.east)-|node[near start,above,font=\scriptsize]{NO}(ft.north);
 
 \node[state,text width=58mm] (travel) at (11.5,0) {GROCERY\_TRAVEL\\FOOD\_TRAVEL or DELIVER};
-\node[action,text width=48mm] (move) at (11.5,-1.6) {Busy tick +1; move at most one step; count actual movement};
+\node[action,text width=48mm] (move) at (11.5,-1.6) {Busy tick +1; Euclidean-guided orthogonal step; count movement};
 \node[decision,text width=28mm] (arrive) at (11.5,-3.6) {Target reached?};
 \node[note,text width=28mm] (travelno) at (15.2,-3.6) {NO: remain in state; end activation};
 \node[action,text width=57mm] (transition) at (11.5,-6.1) {Store: enter GROCERY\_PICKUP;\\Restaurant: enter FOOD\_PICKUP;\\record arrival tick};
@@ -508,7 +515,7 @@ DELIVER & Purple (\code{#CC79A7}) & Travelling to Customer.\\\bottomrule
 \end{tabular}\end{center}
 Driver IDs are shown by default. For co-located agents, display positions use deterministic radius-0.25 sub-cell offsets ordered by agent ID. This changes only artist coordinates; model positions, distances and handover checks remain integer-cell based.
 
-Solid blue segments connect Driver display position to the active target. Dashed gray segments connect remaining stops. They show straight connections between targets, not a history of actual grid movements or a detailed planned street route. Stops use real grid coordinates, which can differ slightly from offset Merchant/Customer marker positions.
+Solid blue segments connect Driver display position to the active target. Dashed gray segments connect remaining stops. They show straight connections between targets, not a history of actual four-direction grid movements or a detailed planned street route. A diagonal connector does not authorize a diagonal Driver step. Stops use real grid coordinates, which can differ slightly from offset Merchant/Customer marker positions.
 
 \subsection{Dashboard Coverage}
 The clock displays the last executed tick (initial state before any tick, then 00:00 through 23:59) and elapsed ticks out of 1440. The dashboard displays generated/type/status counts; delivered cumulative; food/grocery preparing and ready counts; disposal and return events; average assignment, delivery, acknowledgement and pickup waits; fleet utilization; distance/emission; Driver cost, revenue and profit; and aggregate Merchant/Platform revenue.
@@ -569,7 +576,7 @@ Both scripts share the following arguments, plus standard \code{-h}/\code{--help
 \end{tabular}\end{center}
 Visualizer-only arguments are \code{--interval-ms} (positive integer; default 50), \code{--hide-driver-ids} and \code{--hide-routes} (both false by default). There are no CLI flags for grid size, populations, daily count, timeout, horizon, or automatic multi-replication.
 \begin{verbatim}
-conda activate food-grocery-integration
+conda activate abms
 python -B src/simulation_engine.py --p-integration 0.5
 python -B src/simulation_visualizer.py --p-integration 0.5
 python -B -m unittest discover -s tests -p "test_simulation*.py" -v
@@ -618,7 +625,7 @@ Money is Decimal text in CSV and a JSON string. Missing observations are CSV bla
 Default destinations use UTC timestamp plus a UUID fragment under the project output directory. A supplied destination must be new or empty; existing results are never intentionally overwritten. Seven files are written sequentially, so an I/O failure can leave a partial directory (review finding R1). Export does not advance the model or consume its RNG.
 
 \subsection{Schema and Provenance}
-\code{metadata.json} declares \code{schema_version: 2}. It records \code{cancellation_accounting} as PREPARING-only Merchant unit/product-value KPIs without payment postings. Older compensation fields and UNRESOLVED status are absent from this schema. Old exports are not migrated or rewritten; consumers should inspect their schema version.
+\code{metadata.json} declares \code{schema_version: 2}. It records \code{cancellation_accounting} as PREPARING-only Merchant unit/product-value KPIs without payment postings. Older compensation fields and UNRESOLVED status are absent from this schema. Old exports are not migrated or rewritten. Schema version describes data structure, not the distance baseline. The unchanged schema 2 can represent old and new runs; compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is now \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. CLI options and snapshot/CSV fields are unchanged.
 
 Demand provenance includes resolved path, SHA-256 of exact bytes, column mapping, aggregation, normalized weights, hourly allocation and minute schedule. PDF provenance includes path and SHA-256 captured at model construction, or null if the file was absent. Export records Python and installed library versions and an export timestamp. No engine/visualizer source hash is included in simulation metadata; Appendix~\ref{sec:validation} separately identifies reviewed source bytes.
 
@@ -626,7 +633,9 @@ Reproduction requires the same implementation, configuration, input bytes and co
 
 \appendix
 \section{Review Findings and Disposition}\label{sec:findings}
-The review compares the original 14-page PDF with the exact source snapshot identified in Appendix~\ref{sec:validation}. Documentation changes are implemented in this edition; software recommendations below are not implemented. Severity P2 means a recoverable operational defect that can prevent reliable result preservation. These findings concern exceptional I/O paths, not a demonstrated error in baseline simulation mechanics.
+The historical review compared the original 14-page PDF with the source available on 8 September 2026. The current Manhattan source snapshot is identified in Appendix~\ref{sec:validation}; export-recovery recommendations below have not been implemented. Severity P2 means a recoverable operational defect that can prevent reliable result preservation. These findings concern exceptional I/O paths, not a demonstrated error in baseline simulation mechanics.
+
+\textbf{Historical evidence.} R1, R2 and D1 below describe the 8 September 2026 review and its source locations. Fault-injection probes were not rerun for the Manhattan change; export-recovery logic is outside this change. Current source locations and tests are in Appendices B--C.
 
 \subsection{R1 (P2): Partial Export Directory Prevents Retry}
 \textbf{Evidence.} \engine, \code{IntegratedDeliveryModel.export_results}, lines 797--845, checks for a new/empty destination, then creates it and writes CSV/JSON files directly in sequence. A temporary probe injected an \code{OSError} opening the second CSV, \code{orders.csv}, after \code{kpi_ticks.csv} was written. The destination retained only that first CSV. A subsequent ordinary export to the same path raised \code{FileExistsError} because it was no longer empty. The model snapshot was unchanged.
@@ -642,7 +651,7 @@ The review compares the original 14-page PDF with the exact source snapshot iden
 
 \textbf{Recommendation.} Separate playback-closed status from export-success status and provide a bounded retry or fresh-destination recovery before process exit. Address R1 as well so retries do not collide with incomplete directories. \textbf{Disposition:} failure behavior is explicit in \S4.3; production code unchanged. The probe verifies callbacks headlessly, not a native GUI error dialog.
 
-\subsection{D1: Declared and Tested Dependency Versions Differ}
+\subsection{D1: Historical Dependency-Version Discrepancy}
 The requirements file pins Mesa 3.5.1 and NumPy 2.5.2, while the available \code{food-grocery-integration} environment contains Mesa 3.3.1 and NumPy 2.4.6. README states validation with Python 3.14.7; this review ran with Python 3.11.15. pandas 3.0.5 and Matplotlib 3.11.1 match. The listed \code{abms} environment did not expose a usable Python executable during this review.
 
 All 36 existing tests pass on the available environment, but that does not establish byte-identical RNG behavior or compatibility for the declared stack. Record actual exported versions and validate a chosen environment before comparing experiments. Requirements, README and environment packages were not changed.
@@ -650,39 +659,46 @@ All 36 existing tests pass on the available environment, but that does not estab
 \subsection{Documentation Discrepancies Resolved}
 The original PDF's open Merchant-selection, CSV-mapping, tariff-distance and compensation descriptions are replaced by implemented choices. The algorithm now describes a single run; an external experimental wrapper is distinguished from available CLI functionality. Readiness timing, shuffled Drivers, historical assignment, cumulative/observed KPIs, schema 2 and visualizer behavior are explicit.
 
-The Merchant diagram now checks cancellation first. The interaction matrix includes the grocery-status dependency between Store and Restaurant through the Order and clarifies that Customer does not observe preparation progress. These are documentation corrections, not changes to the model. Old algorithm-line references in engine docstrings refer to the previous 180-line pseudocode; Python line references in this edition's review matrix are the authoritative review locations.
+The Merchant diagram now checks cancellation first. The interaction matrix includes the grocery-status dependency between Store and Restaurant through the Order and clarifies that Customer does not observe preparation progress. Those 8 September corrections were documentation-only. The 13 September edition additionally changes the distance and movement model described in \S1.7--1.8 and \S1.16. Engine docstrings refer to Algorithm 1 without obsolete pseudocode line numbers; Python line references in this edition's review matrix identify the current implementation.
 
 \section{Validation Evidence and Review Snapshot}\label{sec:validation}
 \subsection{Method and Result}
-Review date: 8 September 2026. Read both complete scripts, all original PDF pages as extracted text, representative original page renders, README, requirements and both test modules. Trace states, data ownership, event ordering, timestamp formulas, monetary equations, RNG draws and output paths against the implementation. Reconstruct all final figures/tables natively and verify the rebuilt PDF by text extraction and rendered-page inspection.
+Validation date: 13 September 2026. Inspect the changed matching, movement, tariff and metadata implementation; update behavioral tests; run the complete engine and headless visualizer suites. Rebuild this PDF and verify extracted text and rendered pages. Historical fault-injection probes P1/P2 were not rerun.
 
 Run from the project root using the available environment:
 \begin{verbatim}
-conda activate food-grocery-integration
+conda activate abms
 python -B -m unittest discover -s tests -p "test_simulation*.py" -q
 \end{verbatim}
-\textbf{Result: 36 tests passed} (29 engine tests and 7 visualizer tests). The suite uses standard-library unittest and an Agg backend; no project test was added or modified. Tests cover p=0/p=1 and mixed demand, the exact horizon, guard conditions, finances, exports and playback equivalence. Two additional temporary injected-failure probes reproduced R1 and R2. Passing behavioral tests supports the documented implementation; it is not a calibration study, exhaustive proof, or an interactive GUI acceptance test.
+\textbf{Result: 39 tests passed} (32 engine tests and 7 visualizer tests). Three new tests cover Manhattan geometry, matching that distinguishes Manhattan from Euclidean/Chebyshev, and actual/billed legs with partial exports and metadata. The orthogonal movement test also checks Euclidean direction, deterministic ties, boundaries, zero-distance arrival, waits, cost and emissions. Existing tests cover lifecycle, exact horizon, finance reconciliation, seed reproducibility and playback equivalence. These are implementation checks, not calibration or native GUI acceptance tests.
 
 \begin{center}\begin{tabular}{P{35mm}P{57mm}P{65mm}}
 \toprule Dependency & Declared / README claim & Actually tested\\\midrule
-Python & README: 3.14.7; script: $\ge$3.11 & 3.11.15\\
-Mesa & Requirements: 3.5.1 & 3.3.1\\
-NumPy & Requirements: 2.5.2 & 2.4.6\\
+Python & README: 3.14.7; script: $\ge$3.11 & 3.14.7\\
+Mesa & Requirements: 3.5.1 & 3.5.1\\
+NumPy & Requirements: 2.5.2 & 2.5.2\\
 pandas & Requirements: 3.0.5 & 3.0.5\\
 Matplotlib & Requirements: 3.11.1 & 3.11.1, Agg test backend\\\bottomrule
 \end{tabular}\end{center}
 
-An illustrative mixed run ($p_I=0.5$, seed 42, default CSV, tested environment) produced 1440 ticks and 300 orders: 114 completed, 179 cancelled, 7 active, including 1 DELIVERED awaiting acknowledgement. Delivered cumulative was 115. Both Restaurant and Store PREPARING-cancelled-unit aggregates were zero. These are reproducibility checks for this snapshot, not expected performance targets or multi-replication estimates.
+One-day acceptance runs use seed 42 and the default CSV. Each produces 1440 KPI records and 300 orders and passes status, movement and financial reconciliation. Results below are illustrative checks for the new baseline, not performance targets or multi-replication estimates. Active includes AVAILABLE, ASSIGNED and DELIVERED awaiting acknowledgement; delivered cumulative includes completed orders.
+\begin{center}\begin{tabular}{rrrrrr}
+\toprule $p_I$ & Completed & Cancelled & Active & Delivered cum. & Travel km\\\midrule
+0 & 104 & 189 & 7 & 105 & 2702.0\\
+0.5 & 85 & 206 & 9 & 85 & 2742.0\\
+1 & 71 & 219 & 10 & 71 & 2740.0\\
+\bottomrule\end{tabular}\end{center}
+Restaurant and Store PREPARING-cancelled-unit aggregates are zero in all three runs. Identical input, seed and runtime reproduce the new baseline; old diagonal-baseline outputs are not expected to match.
 
 \subsection{Content Hashes}
-SHA-256 identifies the reviewed bytes; line references below apply to those files. Updating or rebuilding the PDF changes its hash. The original PDF is preserved as \path{backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_review_20260908.pdf}.
+SHA-256 identifies the reviewed bytes; line references below apply to those files. Updating or rebuilding the PDF changes its hash. The original PDF is preserved as \path{backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_review_20260908.pdf}. The immediate pre-change PDF is separately preserved as \path{backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_manhattan_20260913.pdf}.
 \begin{longtable}{P{48mm}P{113mm}}
 \toprule Artifact & SHA-256 of review input\\\midrule\endfirsthead
 \toprule Artifact & SHA-256 of review input (continued)\\\midrule\endhead
-Engine & \code{51e5d95a224feb12a89de5fe2bb6d9b70f8eb7ee7fba32bff945f3c1dce250cc}\\
-Visualizer & \code{80c500f0851e62bfb76d423511c7ab08051a3787bfd990aac9ea679c65dceaee}\\
-Engine tests & \code{36e58aaae560f75902e25e7c0f71a48e5d3c7bbeffb7bc9f6b88218efd1adbc3}\\
-Visualizer tests & \code{b6d38dbd169f9f3b3e35d1173aa35aede242d4fd2510d10985349fd21abfd32c}\\
+Engine & \code{c5ca651beac6e6ae528e80e44ca79211b1839a5c9a8308e1abc8abc7ff1e2512}\\
+Visualizer & \code{65b73fbdc8f322db691828c1913eafefda285e8550a525962ce28fecc434caa4}\\
+Engine tests & \code{439269e06800ca35b6e890f0df85145c4b4743208dbf0290b2efdcc1a80c0a1f}\\
+Visualizer tests & \code{e99e1d8fc6d04420d287746a414778f6a6b5a3ed92e6e5cecb0898cb01e252e1}\\
 Original PDF & \code{ff007295371d70f4425006951e00656fcae71c3136999a5f9a1355931f087b01}\\
 Demand CSV & \code{04feff3a2417f606d3d9204bf5400cf0e4da350b9f3aff15a85722b660517333}\\\bottomrule
 \end{longtable}
@@ -693,35 +709,38 @@ E denotes the engine test module and V the visualizer test module, both under \p
 \begin{longtable}{P{10mm}P{24mm}P{125mm}}
 \toprule ID & Location & Test method\\\midrule\endfirsthead
 \toprule ID & Location & Test method (continued)\\\midrule\endhead
-E1 & E: 50--58 & \code{test_probability_required_and_validated}\\
-E2 & E: 60--69 & \code{test_hourly_average_and_largest_remainder_ties}\\
-E3 & E: 71--76 & \code{test_divmod_can_spawn_multiple_customers_at_same_tick}\\
-E4 & E: 78--88 & \code{test_invalid_csv}\\
-E5 & E: 90--93 & \code{test_large_finite_weights_do_not_overflow}\\
-E6 & E: 95--104 & \code{test_baseline_populations_and_no_order_agents}\\
-E7 & E: 106--114 & \code{test_normal_parameters_clamping_and_ceiling}\\
-E8 & E: 118--148 & \code{test_integrated_colocated_timeline_and_no_same_tick_state_chaining}\\
-E9 & E: 150--165 & \code{test_preparation_zero_one_and_parallel_records}\\
-E10 & E: 167--187 & \code{test_timeout_precedes_matching_at_exact_threshold}\\
-E11 & E: 189--197 & \code{test_assigned_orders_never_timeout}\\
-E12 & E: 199--208 & \code{test_customer_cancellation_wins_over_becoming_ready_same_tick}\\
-E13 & E: 210--226 & \code{test_ready_cancellation_disposal_vs_return_recorded_once}\\
-E14 & E: 228--251 & \code{test_every_handover_guard_and_grocery_precedence}\\
-E15 & E: 253--263 & \code{test_pickup_wait_counts_only_unsatisfied_pickup_activations}\\
-E16 & E: 265--284 & \code{test_resolving_previous_order_preserves_new_driver_assignment}\\
-E17 & E: 286--302 & \code{test_last_tick_delivery_is_not_acknowledged_or_settled}\\
-E18 & E: 306--328 & \code{test_matching_distance_then_fifo_then_id}\\
-E19 & E: 330--342 & \code{test_integrated_matching_uses_store_not_restaurant}\\
-E20 & E: 344--366 & \code{test_movement_steps_diagonal_cost_and_boundary}\\
-E21 & E: 368--392 & \code{test_billable_legs_quotes_and_exact_settlement}\\
-E22 & E: 396--427 & \code{test_integrated_components_evaluated_independently}\\
-E23 & E: 429--442 & \code{test_active_and_completed_orders_do_not_count}\\
-E24 & E: 444--492 & \code{test_cumulative_zero_value_and_repeated_partial_exports}\\
-E25 & E: 501--523 & \code{test_daily_reconciliation_and_permanent_merchants}\\
-E26 & E: 525--534 & \code{test_seed_reproduces_complete_history_and_shuffle}\\
-E27 & E: 536--542 & \code{test_probability_endpoints}\\
-E28 & E: 544--563 & \code{test_export_reconciliation_and_no_overwrite}\\
-E29 & E: 565--592 & \code{test_empty_partial_export_and_detached_snapshot}\\
+E1 & E: 51--59 & \code{test_probability_required_and_validated}\\
+E2 & E: 61--70 & \code{test_hourly_average_and_largest_remainder_ties}\\
+E3 & E: 72--77 & \code{test_divmod_can_spawn_multiple_customers_at_same_tick}\\
+E4 & E: 79--89 & \code{test_invalid_csv}\\
+E5 & E: 91--94 & \code{test_large_finite_weights_do_not_overflow}\\
+E6 & E: 96--105 & \code{test_baseline_populations_and_no_order_agents}\\
+E7 & E: 107--115 & \code{test_normal_parameters_clamping_and_ceiling}\\
+E8 & E: 119--149 & \code{test_integrated_colocated_timeline_and_no_same_tick_state_chaining}\\
+E9 & E: 151--166 & \code{test_preparation_zero_one_and_parallel_records}\\
+E10 & E: 168--188 & \code{test_timeout_precedes_matching_at_exact_threshold}\\
+E11 & E: 190--198 & \code{test_assigned_orders_never_timeout}\\
+E12 & E: 200--209 & \code{test_customer_cancellation_wins_over_becoming_ready_same_tick}\\
+E13 & E: 211--227 & \code{test_ready_cancellation_disposal_vs_return_recorded_once}\\
+E14 & E: 229--252 & \code{test_every_handover_guard_and_grocery_precedence}\\
+E15 & E: 254--264 & \code{test_pickup_wait_counts_only_unsatisfied_pickup_activations}\\
+E16 & E: 266--285 & \code{test_resolving_previous_order_preserves_new_driver_assignment}\\
+E17 & E: 287--303 & \code{test_last_tick_delivery_is_not_acknowledged_or_settled}\\
+E18 & E: 307--329 & \code{test_matching_distance_then_fifo_then_id}\\
+E19 & E: 331--343 & \code{test_integrated_matching_uses_store_not_restaurant}\\
+E20 & E: 373--417 & \code{test_movement_steps_orthogonal_cost_and_boundary}\\
+E21 & E: 465--489 & \code{test_billable_legs_quotes_and_exact_settlement}\\
+E22 & E: 493--524 & \code{test_integrated_components_evaluated_independently}\\
+E23 & E: 526--539 & \code{test_active_and_completed_orders_do_not_count}\\
+E24 & E: 541--589 & \code{test_cumulative_zero_value_and_repeated_partial_exports}\\
+E25 & E: 598--620 & \code{test_daily_reconciliation_and_permanent_merchants}\\
+E26 & E: 622--631 & \code{test_seed_reproduces_complete_history_and_shuffle}\\
+E27 & E: 633--639 & \code{test_probability_endpoints}\\
+E28 & E: 641--660 & \code{test_export_reconciliation_and_no_overwrite}\\
+E29 & E: 662--689 & \code{test_empty_partial_export_and_detached_snapshot}\\
+E30 & E: 345--353 & \code{test_manhattan_distance}\\
+E31 & E: 355--371 & \code{test_matching_uses_manhattan_not_straight_line_or_diagonal_steps}\\
+E32 & E: 419--463 & \code{test_actual_legs_partial_export_and_billable_distance}\\
 V1 & V: 28--40 & \code{test_render_snapshot_and_speed_do_not_change_time_or_rng}\\
 V2 & V: 42--53 & \code{test_pause_step_and_resume_advance_exactly_one_tick}\\
 V3 & V: 55--70 & \code{test_reset_restores_seed_and_preserves_partial_export}\\
@@ -732,39 +751,39 @@ V7 & V: 115--135 & \code{test_visualized_full_run_matches_engine_and_exports_at_
 \bottomrule\end{longtable}
 \begin{widepage}
 \section{PDF-to-Code Traceability Matrix}\label{sec:trace}
-Locations use E = \engine{} and V = \visualizer{} in \path{src/}. Status: A = aligned, D = outdated text corrected, C = missing detail completed, X = conceptual feature outside the implementation, B = reproduced software defect. Evidence IDs refer to the existing test index; S means direct static inspection, and P1/P2 are the temporary R1/R2 probes. Sections in the first column identify the original PDF unless marked new.
+Locations use E = \engine{} and V = \visualizer{} in \path{src/}. Status: A = aligned, D = outdated text corrected, C = missing detail completed, X = conceptual feature outside the implementation, B = reproduced software defect. Evidence IDs refer to the existing test index; S means direct static inspection, and P1/P2 are historical R1/R2 probes from 8 September, not rerun for this edition. Sections in the first column identify the original PDF unless marked new.
 \fontsize{9}{10}\selectfont\renewcommand{\arraystretch}{1.05}
 \begin{longtable}{P{23mm}P{79mm}P{108mm}P{29mm}}
 \toprule PDF topic & Implementation and source location & Review disposition / documentation action & Evidence\\\midrule\endfirsthead
 \toprule PDF topic & Implementation and source location & Review disposition / documentation action & Evidence\\\midrule\endhead
-Notation / Algorithm 1 & E: \code{SimulationConfig} 95--110; \code{run} 579--582; CLI 854--888. & D/X: one invocation, fixed horizon and populations; remove implemented outer experiment-loop claim. Rename replication notation to avoid collision with Restaurant set. Required probability and default seed are explicit. & E1, E27\\[1mm]
-1.1 Activation & E: model initialization 451--472; \code{step} 559--577. & C: exact Customer--Store--Restaurant--shuffled Driver order; initialization/RNG sequence and end-of-tick clock. Timeout precedes matching; no horizon drain. & E10, E26, E17\\[1mm]
-1.2--1.3 Space / agents & E: constants 38--40; \code{_random_position}, \code{_initialize_agents} 478--487; \code{_resolve_orders} 544--557. & A/C: non-toroidal MultiGrid, fixed populations, permanent Merchants, temporary Customers; Orders/components are records rather than agents. & E6, E25\\[1mm]
+Notation / Algorithm 1 & E: \code{SimulationConfig} 95--110; \code{run} 581--584; CLI 857--891. & D/X: one invocation, fixed horizon and populations; remove implemented outer experiment-loop claim. Rename replication notation to avoid collision with Restaurant set. Required probability and default seed are explicit. & E1, E27\\[1mm]
+1.1 Activation & E: model initialization 453--474; \code{step} 561--579. & C: exact Customer--Store--Restaurant--shuffled Driver order; initialization/RNG sequence and end-of-tick clock. Timeout precedes matching; no horizon drain. & E10, E26, E17\\[1mm]
+1.2--1.3 Space / agents & E: constants 38--40; \code{_random_position}, \code{_initialize_agents} 480--489; \code{_resolve_orders} 546--559. & A/C: non-toroidal MultiGrid, fixed populations, permanent Merchants, temporary Customers; Orders/components are records rather than agents. & E6, E25\\[1mm]
 1.4 Demand & E: \code{load_hourly_weights} 113--133; \code{build_demand_schedule} 136--149. & D/C: specify default CSV, required columns, per-hour mean and normalization, hour tie rule and random distinct minute remainders; preserve exact total and multiple spawns. & E2, E3, E4, E5\\[1mm]
-1.5 Integration & E: \code{_create_order} 492--525. & D/C: independent uniform Merchant selection; required Bernoulli probability. Every Order contains food; no independent grocery demand or merging. & E7, E27, S\\[1mm]
-1.6 Statuses & E: enums 54--91; records 173--243; active/history collections 456--458. & A/C: separate Order, component, Merchant and Customer states; clarify terminal component records and active-versus-historical membership. & E6, E25\\[1mm]
-1.7 Matching & E: \code{Driver._claim_order} 372--388. & A/C: Driver-owned distance/FIFO/ID selection to first Merchant, immediate claim and one order per Driver; no dispatcher or acceptance probability. & E18, E19\\[1mm]
-1.8 Movement & E: \code{chebyshev} 152--153; \code{Driver._move} 390--407. & A/C: squared Euclidean argmin, deterministic coordinate tie rule, eight neighbors/current cell, actual-move accounting. Movement count is distinct from service duration. & E20, E8, S\\[1mm]
-1.9 Driver states & E: \code{Driver.step} 409--447; \code{_resolve_orders} 544--557. & D/C: release operational order at DELIVERED, retain historical Driver ID, and protect a new claim during old-order resolution. Exactly one initial-state branch per activation. & E8, E16\\[1mm]
-1.10 Preparation & E: \code{planned_ready_tick} 188--189; sampling 489--506; Merchant readiness 303--306. & A/C: preserve Normal parameters, ceiling/clamp and per-component draws; explicitly define creation-plus-duration readiness, including zero and cancellation precedence. & E7, E9, E12\\[1mm]
-1.11 Merchant & E: \code{Merchant.state} 278--281; \code{step} 293--308. & A/C: derived IDLE/ACTIVE, parallel preparation without capacity, all Merchants visited; terminal records skipped. Conceptual methods are not Python public methods. & E9, S\\[1mm]
-1.12 Handover & E: \code{Merchant._can_handover} 310--321. & A/C: all six guards, historical assignment versus current operational order, and grocery-before-food; arrival alone cannot hand over in the same tick. & E14, E8\\[1mm]
-1.13 Customer & E: \code{Customer.step} 252--265. & A/C: status/reference-only observations; completion occurs at next Customer activation. No preparation/Driver-position tracking. & E8, E17, S\\[1mm]
-1.14 Cancellation & E: \code{Customer.step} 252--265; \code{cancellation_kpis} 284--291; \code{_handle_timeout} 323--331. & D/C: PREPARING units/item value replace compensation fields; READY disposal/return excluded. Component-independent, idempotent event accounting; no payment posting. & E10, E11, E12, E13, E22, E23, E24\\[1mm]
-1.15 Prices & E: \code{_normal_nonnegative_integer} 489--490; component creation 501--506. & A: preserve distributions, zero clamp/ceiling, integer rupiah, and zero grocery value for food-only. Keep modeling-assumption qualification. & E7, E21\\[1mm]
-1.16 Tax / tariff & E: \code{_create_order} 512--520. & D/C: define billable legs and km units; exclude first pickup travel; clarify fractional distance and creation-time quotes rather than payment events. & E21\\[1mm]
-1.17 Cost / emission & E: constants 42--44; \code{_move} 390--407; KPI calculation 584--648. & A/C: include all actual cell changes, even on unfinished orders; no stationary cost/emission or invented mass unit. & E20, E25\\[1mm]
-1.18 Finance & E: \code{merchant_revenue} 156--160; \code{_settle_order} 527--542; \code{_driver_row} 673--691. & A/C: once-only completed settlement, Decimal text, residual Platform revenue, all-travel Driver cost; no Merchant/Platform profit or cancellation compensation. & E21, E16, E17, E25\\[1mm]
-1.19 KPIs & E: \code{Order.time_metrics} 231--243; \code{_calculate_kpis} 584--648; record builders 650--706. & D/C: observed means/counts, null values, completion total, pickup waits so far, utilization, cumulative delivery, status/finance reconciliation and cancellation KPIs. & E15, E25, E24, E29\\[1mm]
-1.20 Open items & E: \code{SimulationConfig} 95--110; creation 492--525; metadata policies 758--790. & D/X: distinguish experiment inputs from resolved CSV, Merchant, tariff and cancellation choices; multi-run orchestration and compensation payments are unimplemented. & E1, E28, S\\[1mm]
+1.5 Integration & E: \code{_create_order} 494--527. & D/C: independent uniform Merchant selection; required Bernoulli probability. Every Order contains food; no independent grocery demand or merging. & E7, E27, S\\[1mm]
+1.6 Statuses & E: enums 54--91; records 174--244; active/history collections 458--460. & A/C: separate Order, component, Merchant and Customer states; clarify terminal component records and active-versus-historical membership. & E6, E25\\[1mm]
+1.7 Matching & E: \code{Driver._claim_order} 373--389. & A/C: Driver-owned Manhattan/FIFO/ID selection to first Merchant, immediate claim and one order per Driver; no dispatcher or acceptance probability. & E18, E19, E31\\[1mm]
+1.8 Movement & E: \code{manhattan} 152--154; \code{Driver._move} 391--409. & A/C: squared Euclidean argmin, deterministic coordinate tie rule, four orthogonal neighbors/current cell, actual-move accounting. Movement count is distinct from service duration. & E20, E8, E30\\[1mm]
+1.9 Driver states & E: \code{Driver.step} 411--449; \code{_resolve_orders} 546--559. & D/C: release operational order at DELIVERED, retain historical Driver ID, and protect a new claim during old-order resolution. Exactly one initial-state branch per activation. & E8, E16\\[1mm]
+1.10 Preparation & E: \code{planned_ready_tick} 189--190; sampling 491--508; Merchant readiness 304--307. & A/C: preserve Normal parameters, ceiling/clamp and per-component draws; explicitly define creation-plus-duration readiness, including zero and cancellation precedence. & E7, E9, E12\\[1mm]
+1.11 Merchant & E: \code{Merchant.state} 279--282; \code{step} 294--309. & A/C: derived IDLE/ACTIVE, parallel preparation without capacity, all Merchants visited; terminal records skipped. Conceptual methods are not Python public methods. & E9, S\\[1mm]
+1.12 Handover & E: \code{Merchant._can_handover} 311--322. & A/C: all six guards, historical assignment versus current operational order, and grocery-before-food; arrival alone cannot hand over in the same tick. & E14, E8\\[1mm]
+1.13 Customer & E: \code{Customer.step} 253--266. & A/C: status/reference-only observations; completion occurs at next Customer activation. No preparation/Driver-position tracking. & E8, E17, S\\[1mm]
+1.14 Cancellation & E: \code{Customer.step} 253--266; \code{cancellation_kpis} 285--292; \code{_handle_timeout} 324--332. & D/C: PREPARING units/item value replace compensation fields; READY disposal/return excluded. Component-independent, idempotent event accounting; no payment posting. & E10, E11, E12, E13, E22, E23, E24\\[1mm]
+1.15 Prices & E: \code{_normal_nonnegative_integer} 491--492; component creation 503--508. & A: preserve distributions, zero clamp/ceiling, integer rupiah, and zero grocery value for food-only. Keep modeling-assumption qualification. & E7, E21\\[1mm]
+1.16 Tax / tariff & E: \code{_create_order} 514--522. & D/C: Manhattan billable legs and km units; exclude first pickup travel; clarify fractional distance and creation-time quotes rather than payment events. & E21, E32\\[1mm]
+1.17 Cost / emission & E: constants 42--44; \code{_move} 391--409; KPI calculation 586--650. & A/C: include all actual cell changes, even on unfinished orders; no stationary cost/emission or invented mass unit. & E20, E25, E32\\[1mm]
+1.18 Finance & E: \code{merchant_revenue} 157--161; \code{_settle_order} 529--544; \code{_driver_row} 675--693. & A/C: once-only completed settlement, Decimal text, residual Platform revenue, all-travel Driver cost; no Merchant/Platform profit or cancellation compensation. & E21, E16, E17, E25\\[1mm]
+1.19 KPIs & E: \code{Order.time_metrics} 232--244; \code{_calculate_kpis} 586--650; record builders 652--708. & D/C: observed means/counts, null values, completion total, pickup waits so far, utilization, cumulative delivery, status/finance reconciliation and cancellation KPIs. & E15, E25, E24, E29\\[1mm]
+1.20 Open items & E: \code{SimulationConfig} 95--110; creation 494--527; metadata policies 760--793. & D/X: distinguish experiment inputs from resolved CSV, Merchant, tariff and cancellation choices; multi-run orchestration and compensation payments are unimplemented. & E1, E28, S\\[1mm]
 1.21--1.22 Interpretation & E: agent steps and shared dataclasses; V: snapshot-based drawing 199--230. & C: keep no-Dispatcher baseline; separate descriptive implementation from empirical validity and unresolved software defects; explain PDF hash changes. & S\\[1mm]
-Figures 1--3 & E: \code{Customer.step} 252--265; \code{Merchant.step} 293--308; \code{Driver.step} 409--447. & D/C: native TikZ diagrams show initial-state branches, delivery/ack separation, derived Merchant state, terminal skip and cancellation-before-readiness. Existing diagram style retained. & E8, E12, S\\[1mm]
-Interaction matrix & E: \code{_create_order} 492--525; \code{_can_handover} 310--321; Customer 252--265. & D/C: distinguish shared data from physical handover; add Store-to-Restaurant grocery-status dependency and remove implication of Customer preparation observation. & E14, S\\[1mm]
-New: visual display & V: \code{DRIVER_STYLES} 33--40; constructor 46--125; display/dashboard 139--230. E: \code{snapshot} 717--733. & C: document symbols/colors, display-only offsets, endpoint connectors, visible KPI subset, initial/last-tick clock and rounded display. & V1, V7, S\\[1mm]
+Figures 1--3 & E: \code{Customer.step} 253--266; \code{Merchant.step} 294--309; \code{Driver.step} 411--449. & D/C: native TikZ diagrams show initial-state branches, delivery/ack separation, derived Merchant state, terminal skip and cancellation-before-readiness. Existing diagram style retained. & E8, E12, S\\[1mm]
+Interaction matrix & E: \code{_create_order} 494--527; \code{_can_handover} 311--322; Customer 253--266. & D/C: distinguish shared data from physical handover; add Store-to-Restaurant grocery-status dependency and remove implication of Customer preparation observation. & E14, S\\[1mm]
+New: visual display & V: \code{DRIVER_STYLES} 33--40; constructor 46--125; display/dashboard 139--230. E: \code{snapshot} 719--735. & C: document symbols/colors, display-only offsets, endpoint connectors, visible KPI subset, initial/last-tick clock and rounded display. & V1, V7, S\\[1mm]
 New: playback & V: finish/advance/frame callbacks 251--272; pause/step 274--296; speed 326--331. & C: exact one-tick advancement, independent animation speed, pause behavior and horizon stop/export. Rendering does not introduce model decisions. & V2, V1, V7\\[1mm]
 New: reset / close & V: \code{_save_current_run} 232--249; \code{_reset} 298--324; close/run/main 333--376. & C/B: validate candidate demand before export/replacement, preserve model on failure, sibling output naming, partial close and success cache. Explicitly document R1/R2 limits. & V3, V4, V5, V6, P1, P2\\[1mm]
-New: API / CLI & E: config 95--110; run/summary/snapshot/export; arguments 854--888. V: constructor 46--68; main 356--372. & C: document existing signatures/flags, validation, defaults and fixed baseline; model.run returns summary without exporting. No API changes. & E1, E29, S\\[1mm]
-New: exports / schema & E: \code{_metadata} 735--795; \code{export_results} 797--845; \code{_json_default} 848--851. & C/B: seven-file catalog, schema 2, provenance, Decimal/null encodings, stable empty headers and no overwrite. Qualify incomplete-write atomicity (R1). & E28, E29, E24, P1\\[1mm]
+New: API / CLI & E: config 95--110; run/summary/snapshot/export; arguments 857--891. V: constructor 46--68; main 356--372. & C: document existing signatures/flags, validation, defaults and fixed baseline; model.run returns summary without exporting. CLI unchanged; Manhattan helper replaces Chebyshev. & E1, E29, S\\[1mm]
+New: exports / schema & E: \code{_metadata} 737--798; \code{export_results} 800--848; \code{_json_default} 851--854. & C/B: seven-file catalog, schema 2, distance policies, provenance, Decimal/null encodings, stable empty headers and no overwrite. Qualify incomplete-write atomicity (R1). & E28, E29, E24, P1\\[1mm]
 \bottomrule\end{longtable}\normalsize
 \end{widepage}
 \end{document}
