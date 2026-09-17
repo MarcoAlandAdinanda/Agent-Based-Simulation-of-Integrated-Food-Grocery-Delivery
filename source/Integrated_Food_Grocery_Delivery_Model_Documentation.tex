@@ -1,5 +1,5 @@
 % Compile from the project root; see source/BUILD_DOCUMENTATION.md.
-% Manhattan baseline edition; editable LaTeX source, 13 September 2026.
+% Paired experiment edition; editable LaTeX source, 17 September 2026.
 \documentclass[10pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
@@ -8,7 +8,7 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,shapes.geometric,positioning,calc}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan movement baseline, 13 September 2026}}
+\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan baseline and paired experiment controller, 17 September 2026}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{5pt}
 \setlength{\tabcolsep}{5pt}
@@ -22,6 +22,7 @@
 \newcommand{\st}[1]{\texttt{\detokenize{#1}}}
 \newcommand{\engine}{\texttt{simulation\_engine.py}}
 \newcommand{\visualizer}{\texttt{simulation\_visualizer.py}}
+\newcommand{\controller}{\texttt{simulation\_experiments.py}}
 \newenvironment{widepage}{\clearpage\begin{landscape}}{\end{landscape}\clearpage}
 \newcounter{algline}
 \newcommand{\al}[2]{\stepcounter{algline}\thealgline: & \hspace*{#1em}#2\\}
@@ -31,18 +32,18 @@
 \begin{center}
 {\Large\bfseries Integrated Food--Grocery Delivery ABM Documentation}\\[4pt]
 Simulation procedure, model specification baseline, agent flowcharts, and interaction matrix\\[3pt]
-{\small Manhattan baseline edition: 13 September 2026}\par
+{\small Paired experiment edition: 17 September 2026}\par
 \end{center}
-This edition implements Manhattan matching and tariff distance with four-direction movement guided by squared Euclidean distance. Engine tests and validation evidence are updated; the visualizer uses the same engine. The document describes implemented behavior, not empirical validation or platform policy. Export-recovery findings from 8 September 2026 are retained as historical evidence in Appendix~\ref{sec:findings}.
+The Manhattan matching, tariff distance, four-direction movement and Store--Restaurant--Customer route remain the model baseline. This edition adds a reproducible paired experiment controller and a shared exogenous-day input to the engine. The document describes implemented behavior, not empirical validation or platform policy. Export-recovery findings from 8 September 2026 and the 13 September review snapshot are retained as historical evidence in Appendices~\ref{sec:findings} and~\ref{sec:validation}.
 
 \begin{longtable}{P{18mm}P{77mm}P{66mm}}
 \caption{Notation and current values used in the simulation procedure}\label{tab:notation}\\
 \toprule Notation & Meaning & Current value / setting\\\midrule\endfirsthead
 \toprule Notation & Meaning & Current value / setting\\\midrule\endhead
 $s$ & Configuration for one model invocation. & Required $p_I$, seed $z$, demand CSV.\\
-$\mathcal S$ & Collection of experimental configurations. & External experimental design; no batch runner.\\
-$R_{\rm rep}$ & Independent replications per configuration. & One run per invocation; external orchestration for more.\\
-$Z$ & Experimental seed schedule. & External input; no automatic schedule.\\
+$\mathcal S$ & Collection of experimental configurations. & Controller runs $p_I=0$, empirical $p_I=p^*$, and optional sensitivity values.\\
+$R_{\rm rep}$ & Independent paired day replications. & Controller default 30; at least two for an interval.\\
+$Z$ & Experimental seed schedule. & Consecutive integers starting at 42 by default; each seed defines one shared day.\\
 $z$ & Seed active in the model. & Default 42; nonnegative integer.\\
 $T,t$ & Horizon and domain tick. & $T=1440$; $t=0,\ldots,1439$; 1 tick = 1 minute.\\
 $\tau$ & Unassigned-order timeout. & 60 ticks; evaluated before matching.\\
@@ -66,7 +67,7 @@ $N_d^{\rm move}$ & Actual cell changes by Driver $d$. & Includes travel to the f
 \clearpage
 \textbf{Algorithm 1: Integrated Food--Grocery Delivery Simulation Procedure}
 
-This algorithm describes one implemented invocation. An external experiment may repeat it over configurations and seeds; neither CLI performs those outer loops. The named stages below correspond to \code{IntegratedDeliveryModel.step}; the domain clock is \code{tick_counter}, not Mesa's internal step count. Pseudocode line numbers are local to this edition, not Python line numbers.
+This algorithm describes one model invocation. The separate \controller{} executes the outer loops over paired days and probabilities in \S\ref{sec:experiments}. The named stages below correspond to \code{IntegratedDeliveryModel.step}; the domain clock is \code{tick_counter}, not Mesa's internal step count. The listed random draws apply to a standalone invocation; a controller run reads equivalent values from its pre-drawn scenario. Pseudocode line numbers are local to this edition, not Python line numbers.
 
 \small
 \begingroup
@@ -171,7 +172,7 @@ One tick represents one minute. The fixed horizon is $T=1440$: tick 0 is 00:00, 
 
 The exact order is: generate Customers/Orders; activate Customers; activate all Stores; activate all Restaurants; activate a randomly permuted sequence of Drivers; resolve terminal orders; record KPIs; increment \code{tick_counter}. Customer and Merchant iteration follows insertion order. The NumPy model RNG generates a new Driver permutation every tick, even if no orders are available.
 
-The default seed is 42. Initialization places Drivers, Restaurants and Stores before drawing minute-slot remainders. One shared model RNG drives placements, integration, Merchant selection, Normal draws, demand allocation and Driver shuffling. The same seed alone does not guarantee identical results across different input bytes or dependency versions.
+The default seed is 42. In a standalone invocation, initialization places Drivers, Restaurants and Stores before drawing minute-slot remainders. One shared model RNG drives placements, integration, Merchant selection, Normal draws, demand allocation and Driver shuffling. In a paired experiment, these inputs and tick-specific Driver permutations come from the same pre-drawn day for every probability. The same seed alone does not guarantee matched inputs in standalone runs or identical results across different input bytes or dependency versions.
 
 Customers cancel at the exact timeout before Drivers can match in that tick. Merchants act before Drivers arrive, so arrival at tick $t$ cannot receive handover until at least $t+1$. Customer acknowledgement likewise follows delivery by one tick, provided that next tick exists.
 
@@ -204,6 +205,7 @@ Allocate $300q_h$ using floors and the largest-remainder method; equal remainder
 Each Customer creates exactly one Order, containing food and optionally grocery:
 \[I_o\sim\mathrm{Bernoulli}(p_I),\qquad p_I\in[0,1].\]
 The probability is an explicit required input, not a calibrated default. $p_I=0$ creates only food-only orders; $p_I=1$ creates only integrated orders. A Restaurant is selected uniformly from all 35 Restaurants. For integrated orders, a Store is selected independently and uniformly from all 15 Stores. Selection does not depend on distance, capacity, or price.
+In controller runs, a fixed uniform variate $U_o$ is stored for each potential order and $I_o(p_I)=\mathbf 1\{U_o<p_I\}$. Potential Store and grocery attributes are pre-drawn for pairing, but are not instantiated as demand, components, revenue or travel when $I_o=0$. The $p_I=0$ condition therefore contains no independent grocery orders.
 \[
 \begin{aligned}
 \text{FOOD\_ONLY:}&\quad\text{Restaurant}\rightarrow\text{Customer},\\
@@ -282,7 +284,7 @@ For Merchant $m$, define the historical set $\mathcal C_m^{\rm stop}$ of compone
 \[U_m^{\rm cancel}=|\mathcal C_m^{\rm stop}|,\qquad V_m^{\rm cancel}=\sum_{c\in\mathcal C_m^{\rm stop}}\mathrm{item\_value}_c.\]
 The exported fields are \code{preparing_cancelled_units} and \code{preparing_cancelled_product_value}. One food/grocery component counts as one unit, including a zero-value product. Value is rupiah before tax, fees and commissions. Food and grocery components are evaluated independently. Repeated reads or exports do not increment the values; they are derived from terminal events. Restaurant and Store aggregates are separate.
 
-These are product-value accounting KPIs, with no payer, compensation payment, refund, inventory replenishment or revenue/profit posting. READY cancellation events remain records, not an inventory or waste-cost model. Compensation is not an unresolved active field in schema 2. The mean preparation times are below 60 minutes, so these KPIs may be zero even when many READY orders are cancelled.
+These are product-value accounting KPIs, with no payer, compensation payment, refund, inventory replenishment or revenue/profit posting. READY cancellation events remain records, not an inventory or waste-cost model. Compensation is not an unresolved active field in standalone schema 2 or paired-scenario schema 3. The mean preparation times are below 60 minutes, so these KPIs may be zero even when many READY orders are cancelled.
 
 \subsection{Price Generation}
 Food and integrated grocery item values are
@@ -350,7 +352,7 @@ both are unobserved at $e=0$. Claim, travel, pickup and delivery activations cou
 Cancellation units/value, disposal, return and preparation-stopped events are cumulative. Terminal components remain in records. Current component-status counts and current active-Merchant counts are separate from those historical event measures.
 
 \subsection{Open Parameters and Policies}
-The value of $p_I$, scenario comparisons, replication count and a multi-run seed schedule remain experiment-design choices. One invocation accepts one $p_I$ and seed; it does not execute a batch. Merchant selection, CSV mapping and integrated tariff distance are now implemented choices, described above. Compensation payments, behavioral rejection, grocery-only demand, batching, congestion and Merchant capacity are outside this implementation. Tax, prices, durations, cost and emissions still require empirical calibration where research conclusions depend on them.
+The empirical value $p^*$, sensitivity grid, replication count and seed start remain experiment-design inputs. One engine invocation accepts one $p_I$ and seed; the controller executes batches without changing the established Store-first route. Merchant selection, CSV mapping and integrated tariff distance are implemented choices, described above. Compensation payments, behavioral rejection, grocery-only demand, batching, congestion and Merchant capacity are outside this implementation. Tax, prices, durations, cost and emissions still require empirical calibration where research conclusions depend on them.
 
 \subsection{Consistency of the Native-LaTeX Flowcharts and Interaction Matrix}
 Figures~\ref{fig:driver}--\ref{fig:merchant} and Table~\ref{tab:interaction} are native TikZ/LaTeX. Driver matching is Claim Order, without a Dispatcher. Merchants inspect the assigned Driver and react to Customer cancellation. Merchant cancellation precedes readiness/handover. Driver delivery and Customer acknowledgement are distinct events. Diagram action labels summarize responsibilities rather than promising separate methods. Customer tracking does not expose component preparation progress.
@@ -529,7 +531,7 @@ Construction starts paused in READY unless the supplied model is finished. \code
 Pause / Resume & Stops/starts the animation event source without advancing the model.\\
 Step & Pauses playback, advances at most one tick, refreshes, and remains paused. At the horizon, no additional tick runs.\\
 Speed & Slider 0.25x--10x, increments 0.25x; interval becomes $\max(1,\lfloor\mathrm{interval\_ms}/\mathrm{speed}\rfloor)$ ms. Model time per tick remains one minute.\\
-Reset & Pauses, constructs a fresh model with the same config/seed, verifies demand-byte hash, exports the previous run if needed, then replaces the model. Remains paused.\\
+Reset & Pauses, constructs a fresh model with the same config/seed and the same experiment scenario if present, verifies demand-byte hash, exports the previous run if needed, then replaces the model. Remains paused.\\
 Horizon reached & Stops animation, sets FINISHED, and attempts export. No drain.\\
 Window close & Stops playback and attempts one export of current state. Does not run remaining ticks.\\\bottomrule
 \end{tabular}\end{center}
@@ -543,7 +545,8 @@ With an explicit output directory, reset runs use sibling names \code{<name>_res
 \begin{center}\begin{tabular}{P{67mm}P{91mm}}
 \toprule Entry point & Contract\\\midrule
 \code{SimulationConfig(p_integration, seed=42, demand_csv=DEFAULT_DEMAND_CSV)} & Frozen dataclass. Probability finite real in [0,1], excluding booleans. Seed nonnegative integer, excluding booleans. CSV path expanded and resolved.\\
-\code{IntegratedDeliveryModel(config)} & Constructs agents, schedule and provenance; no domain tick executed. Reads CSV and, if available, PDF bytes.\\
+\code{IntegratedDeliveryModel(config, scenario=None)} & Constructs agents, schedule and provenance; no domain tick executed. Optional scenario supplies a shared exogenous day; the standalone call uses its model RNG. Reads CSV and, if available, PDF bytes.\\
+\code{build_experiment_scenario(seed, demand_csv)} & Creates one pre-drawn day with potential food/grocery inputs and 1440 Driver permutations.\\
 \code{model.step()} & Executes one tick; no-op after horizon. Returns no summary.\\
 \code{model.run()} & Continues from current state to horizon and returns summary dictionary. Does not export.\\
 \code{model.summary()} & Current cumulative KPI dictionary plus FINISHED/PARTIAL state and horizon; does not advance.\\
@@ -574,7 +577,7 @@ Both scripts share the following arguments, plus standard \code{-h}/\code{--help
 \code{--demand-csv} & Project's default demand CSV & Custom hourly profile; columns/validation in \S1.4.\\
 \code{--output-dir} & Unique directory under \path{output/simulations} & Explicit new or empty destination; no overwrite.\\\bottomrule
 \end{tabular}\end{center}
-Visualizer-only arguments are \code{--interval-ms} (positive integer; default 50), \code{--hide-driver-ids} and \code{--hide-routes} (both false by default). There are no CLI flags for grid size, populations, daily count, timeout, horizon, or automatic multi-replication.
+Visualizer-only arguments are \code{--interval-ms} (positive integer; default 50), \code{--hide-driver-ids} and \code{--hide-routes} (both false by default). The standalone engine and visualizer have no CLI flags for grid size, populations, daily count, timeout, horizon, or automatic multi-replication; the separate controller has its own CLI in \S\ref{sec:experiments}.
 \begin{verbatim}
 conda activate abms
 python -B src/simulation_engine.py --p-integration 0.5
@@ -586,7 +589,7 @@ Run these examples from the project root. The default CSV is independent of work
 \section{Exports, KPI Catalog, and Reproducibility}\label{sec:exports}
 \subsection{Seven-File Export Contract}
 \begin{longtable}{P{33mm}P{27mm}P{101mm}}
-\caption{Exported files (schema version 2)}\\
+\caption{Exported files (standalone schema 2; paired-scenario schema 3)}\\
 \toprule File & Granularity & Contents\\\midrule\endfirsthead
 \toprule File & Granularity & Contents (continued)\\\midrule\endhead
 \code{kpi_ticks.csv} & End of each executed tick & Cumulative KPI row, clock, Driver activation order, agent-state and component-status counts, time means/counts, cancellation units/value, travel and finance.\\
@@ -595,7 +598,7 @@ Run these examples from the project root. The default CSV is independent of work
 \code{drivers.csv} & Each permanent Driver & Final position/state/current order, job counts, movement, cost/emission, busy ticks/utilization, ongoing wait totals, revenue/profit.\\
 \code{merchants.csv} & Each permanent Merchant & Position/kind/state, received/current/completed component counts, cancellation events, PREPARING units/value, revenue.\\
 \code{summary.json} & Current whole run & Current KPIs; \code{finished}, \code{run_status}, \code{horizon_ticks}, \code{financial_note}.\\
-\code{metadata.json} & Run provenance & Schema, timestamp, Python/libraries, config/baseline, demand and PDF hashes, policies, metric definitions, hourly weights/counts, full minute schedule, elapsed/finished.\\\bottomrule
+\code{metadata.json} & Run provenance & Schema, timestamp, Python/libraries, config/baseline, demand and PDF hashes, optional paired-scenario hash, policies, metric definitions, hourly weights/counts, full minute schedule, elapsed/finished.\\\bottomrule
 \end{longtable}
 One uninterrupted day yields 1440 KPI rows (ticks 0--1439), 300 order rows, 300 plus the integrated-order count component rows, 5 Driver rows, and 50 Merchant rows. Partial exports have only observed rows, including zero order/component/KPI rows before the first tick; CSV headers remain present. Every permanent Merchant remains, including those with no received components.
 
@@ -625,11 +628,85 @@ Money is Decimal text in CSV and a JSON string. Missing observations are CSV bla
 Default destinations use UTC timestamp plus a UUID fragment under the project output directory. A supplied destination must be new or empty; existing results are never intentionally overwritten. Seven files are written sequentially, so an I/O failure can leave a partial directory (review finding R1). Export does not advance the model or consume its RNG.
 
 \subsection{Schema and Provenance}
-\code{metadata.json} declares \code{schema_version: 2}. It records \code{cancellation_accounting} as PREPARING-only Merchant unit/product-value KPIs without payment postings. Older compensation fields and UNRESOLVED status are absent from this schema. Old exports are not migrated or rewritten. Schema version describes data structure, not the distance baseline. The unchanged schema 2 can represent old and new runs; compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is now \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. CLI options and snapshot/CSV fields are unchanged.
+Standalone \code{metadata.json} declares \code{schema_version: 2}; experiment-scenario runs declare version 3 and include \code{experiment_scenario} seed and hashes, plus the shared-random-input policy. Both retain PREPARING-only Merchant cancellation KPIs without payment postings. Older exports are not migrated or rewritten. Schema version describes export structure, not the distance baseline. Compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. Existing standalone CLI options and snapshot/CSV fields are unchanged.
 
 Demand provenance includes resolved path, SHA-256 of exact bytes, column mapping, aggregation, normalized weights, hourly allocation and minute schedule. PDF provenance includes path and SHA-256 captured at model construction, or null if the file was absent. Export records Python and installed library versions and an export timestamp. No engine/visualizer source hash is included in simulation metadata; Appendix~\ref{sec:validation} separately identifies reviewed source bytes.
 
 Reproduction requires the same implementation, configuration, input bytes and compatible dependency behavior. With these held fixed, engine history and visualized playback match; timestamp, unique destination name and absolute paths are not simulation outcomes. A PDF rebuild changes its byte hash without changing the engine, so subsequent metadata can differ even if simulation history does not. The engine does not read model parameters from PDF text.
+
+\section{Paired Experiment Controller}\label{sec:experiments}
+\subsection{Research Contrast and Experimental Unit}
+The controller \controller{} evaluates the food-only condition $p_I=0$ against an explicitly supplied integrated condition $p_I=p^*>0$. Food demand is fixed at 300 Customers per day. Grocery demand exists only when a Customer's order is integrated; it is not a separate stream in the food-only condition. The operational question is whether a Store-first pickup can overlap food preparation and how the resulting service level, time, revenue and emissions change. The implemented route remains Store $\rightarrow$ Restaurant $\rightarrow$ Customer. It does not wait at the Restaurant and then decide to visit a Store.
+
+One independently seeded day is the experimental unit. For replication $r$, the controller generates a day $X_r$ before either model run. $X_r$ contains the minute demand schedule; initial Driver, Restaurant and Store positions; each Customer's creation tick and location; potential Restaurant, Store, preparation durations and item values; one uniform integration variate $U_{ro}$ per order; and one Driver activation permutation for each of the 1440 ticks. Independent NumPy child streams separate positions, demand allocation, order attributes and activation permutations. Different replications use consecutive seed integers; all probabilities within one replication read the same $X_r$.
+
+\[
+I_{ro}(p)=\mathbf 1\{U_{ro}<p\},\qquad
+Y_{rj}(p)=\text{day-level KPI }j\text{ from the model using }X_r\text{ and }p.
+\]
+The common uniform values make integrated-order sets nested as $p$ increases. Potential grocery attributes are generated for every Customer to keep food inputs aligned, but are ignored when $I_{ro}(p)=0$. The same exogenous day does not force identical assignments, Driver positions or completion outcomes: these are endogenous responses to the policy. A shared seed without this scenario mechanism would not provide the same pairing because the standalone engine consumes one RNG stream in policy-dependent order.
+
+Each replication uses $z_r=z_0+r-1$ to construct a new $X_r$. The four child streams generated from that seed govern positions, demand allocation, order attributes and Driver permutations separately. The models at different $p$ values receive the same immutable scenario but start from separate, empty simulation states. Thus two runs are paired by day, not by matching the same Driver assignment or by treating the 300 Orders as independent replicates. The realized number of integrated Orders is stochastic rather than forced to equal $300p$ exactly.
+
+\begin{center}\begin{tabular}{P{32mm}P{39mm}P{45mm}P{43mm}}
+\toprule Experiment arm & Integration probability & Within-day input & Comparison / purpose\\\midrule
+Baseline & $p=0$ & $X_r$, for every $r$ & Reference: 300 food-only Orders; no grocery demand.\\
+Integrated & $p=p^*$ from data & The same $X_r$ & Primary paired contrast $Y_{rj}(p^*)-Y_{rj}(0)$.\\
+Sensitivity (optional) & $p$ in the specified grid, with $0$ and $p^*$ always included & The same $X_r$ for every grid point & Response of each KPI and its paired contrast as integration uptake changes.\\\bottomrule
+\end{tabular}\end{center}
+Without sensitivity the design executes $2R_{\rm rep}$ model runs. With sensitivity it executes $R_{\rm rep}|\mathcal P|$ model runs, where $\mathcal P$ is the de-duplicated set of probabilities. There are still only $R_{\rm rep}$ independent exogenous days. Every run has the same 1440-tick horizon; a selected visual playback re-runs an already specified condition for inspection and adds no observation to the analysis.
+
+\subsection{Replication, Contrasts and Sensitivity}
+The controller requires $p^*\in(0,1]$ and at least two replications; defaults are 30 replications and seed start 42. For each $X_r$, it runs $p=0$ and $p=p^*$. With \code{--sensitivity}, it additionally runs the specified probability grid (default $0,0.25,0.5,0.75,1$), always including $p^*$ and removing duplicate values. These extra runs are a one-dimensional sensitivity analysis of integration uptake, not an optimization or a change to the grocery-first routing rule.
+
+For each nonzero $p$ and KPI $j$, the day-level paired contrast and its sample mean are
+\[
+d_{rj}(p)=Y_{rj}(p)-Y_{rj}(0),\qquad
+\bar d_j(p)=\frac{1}{R_{\rm rep}}\sum_{r=1}^{R_{\rm rep}}d_{rj}(p).
+\]
+The controller reports a percentile 95\% interval for $\bar d_j(p)$ from 10,000 bootstrap resamples of \emph{whole replication pairs}. Resampling individual orders would ignore their shared Drivers and day-level dependence. An interval is absent with fewer than two observed paired values. Conditional time metrics may be undefined for a run with no qualifying completed order; such pairs are omitted for that metric and the observed-pair count is reported. The initial count of 30 is a working default, not a precision guarantee; conclusions should consider interval width and the number of observed pairs.
+
+\subsection{Analysis Procedure and Flowchart}
+The controller executes the following outer procedure; each inner model invocation follows Algorithm~1 without changing its Store-first route:
+\begin{enumerate}
+\item Validate $p^*$, $R_{\rm rep}$, seed start and demand input; form the distinct probability set $\mathcal P$.
+\item For $r=1,\ldots,R_{\rm rep}$, construct and save $X_r$ with seed $z_r$ and its hash.
+\item For every $p\in\mathcal P$, initialize a new model with $X_r$, run ticks $0,\ldots,1439$, and record day-level KPIs and optional seven-file exports.
+\item Within each day, subtract the $p=0$ KPI from each nonzero-$p$ KPI. Keep undefined conditional-time contrasts missing rather than replacing them with zero.
+\item Across days, calculate each mean paired contrast and resample complete available pairs 10,000 times for its percentile interval. Save run, pair and statistical tables with the manifest.
+\item If requested, replay one selected replication/condition in the visualizer using the saved $X_r$; exclude this replay from the statistical sample.
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[node distance=5mm, every node/.style={font=\small},
+    expstage/.style={draw,line width=0.7pt,rounded corners=2mm,align=center,
+        text width=116mm,minimum height=16mm,inner xsep=5mm,inner ysep=2mm},
+    expflow/.style={-{Stealth[length=1.6mm,width=2.4mm]},line width=0.7pt}]
+\node[expstage] (inputs) {\textbf{1. Define the experiment}\\Set $p^*$, replications, seeds, demand and probability grid};
+\node[expstage,below=of inputs] (day) {\textbf{2. Generate a shared day}\\Create and save exogenous scenario $X_r$ for replication $r$};
+\node[expstage,below=of day] (runs) {\textbf{3. Run every condition}\\Use the same $X_r$ in a fresh 1440-tick model for each $p$};
+\node[expstage,below=of runs] (contrast) {\textbf{4. Calculate paired contrasts}\\Record day KPIs and subtract the baseline at $p=0$};
+\node[expstage,below=of contrast] (aggregate) {\textbf{5. Summarize across days}\\Average contrasts and bootstrap complete day pairs};
+\node[expstage,below=of aggregate] (outputs) {\textbf{6. Report and inspect}\\Save tables and manifest; optionally replay one condition};
+\draw[expflow] (inputs.south)--(day.north);
+\draw[expflow] (day.south)--(runs.north);
+\draw[expflow] (runs.south)--(contrast.north);
+\draw[expflow] (contrast.south)--(aggregate.north);
+\draw[expflow] (aggregate.south)--(outputs.north);
+\end{tikzpicture}
+\end{center}
+The repeat over $r$ occurs between scenario generation and aggregation; all conditions within one $r$ are evaluated before the next independent day. The bootstrap resamples the resulting $r$-indexed contrasts, not model ticks or Orders.
+
+\subsection{KPI Interpretation}
+The four designated outcome families are service level, time, revenue and emissions. Primary exported metrics are \code{completion_rate} (COMPLETED divided by 300 generated orders), \code{mean_completion_ticks} (creation-to-COMPLETED among observed completions), \code{mean_food_pickup_wait_ticks} (unsatisfied food-pickup activations among completed food pickups), \code{platform_revenue_per_order} (settled Platform revenue divided by generated orders), and \code{emission_units_per_order} (total modeled emission units divided by generated orders). Secondary metrics include Driver and Merchant revenue per generated order, Driver profit per generated order, and emission units per completed order. Counts of completed, cancelled and still-active orders accompany every run. Revenue and emission totals can change because grocery is added only in the integrated condition; their paired differences are not a fixed-basket delivery-efficiency effect. The two mean-time metrics condition on observed completions or pickups and must be read with completion rate and observation counts because the contributing sets can differ between conditions. Emissions retain the PDF's model units; no physical mass unit is inferred.
+
+\subsection{CLI, Artifacts and Visual Inspection}
+The controller accepts \code{--p-integrated} (required), \code{--replications}, \code{--seed-start}, \code{--demand-csv}, \code{--output-dir}, \code{--sensitivity}, \code{--p-values}, and \code{--summary-only}. The optional \code{--visualize-replication} selects one one-based replication for Matplotlib playback after the batch; \code{--visualize-condition} chooses baseline or integrated and \code{--interval-ms} controls playback speed. Visualization does not run for every replication and does not contribute a separate statistical observation.
+\begin{verbatim}
+python -B src/simulation_experiments.py --p-integrated 0.5 \
+    --replications 30 --sensitivity
+\end{verbatim}
+The value 0.5 is illustrative; replace it with the empirically justified $p^*$. By default, a unique directory is created under \path{output/experiments}; an explicit output directory must be new or empty. Each replication's complete exogenous day is saved under \path{scenarios/}. The controller writes \code{run_summaries.csv}, \code{paired_differences.csv}, \code{paired_statistics.csv}, and \code{manifest.json}, including seed and scenario hashes. Unless \code{--summary-only} is set, each completed run also writes the engine's seven-file export under \path{runs/}. The manifest records the demand, engine and controller hashes, experiment inputs, metric names and interval method. A selected visualized run is exported separately; Reset reuses its stored scenario. These artifacts make the pairing auditable without treating the visual playback as an extra replication.
 
 \appendix
 \section{Review Findings and Disposition}\label{sec:findings}
@@ -657,13 +734,16 @@ The requirements file pins Mesa 3.5.1 and NumPy 2.5.2, while the available \code
 All 36 existing tests pass on the available environment, but that does not establish byte-identical RNG behavior or compatibility for the declared stack. Record actual exported versions and validate a chosen environment before comparing experiments. Requirements, README and environment packages were not changed.
 
 \subsection{Documentation Discrepancies Resolved}
-The original PDF's open Merchant-selection, CSV-mapping, tariff-distance and compensation descriptions are replaced by implemented choices. The algorithm now describes a single run; an external experimental wrapper is distinguished from available CLI functionality. Readiness timing, shuffled Drivers, historical assignment, cumulative/observed KPIs, schema 2 and visualizer behavior are explicit.
+The original PDF's open Merchant-selection, CSV-mapping, tariff-distance and compensation descriptions were replaced by implemented choices in the earlier review. Its algorithm describes one run; this edition additionally documents the implemented experiment controller in \S\ref{sec:experiments}. Readiness timing, shuffled Drivers, historical assignment, cumulative/observed KPIs, schema versions and visualizer behavior are explicit.
 
-The Merchant diagram now checks cancellation first. The interaction matrix includes the grocery-status dependency between Store and Restaurant through the Order and clarifies that Customer does not observe preparation progress. Those 8 September corrections were documentation-only. The 13 September edition additionally changes the distance and movement model described in \S1.7--1.8 and \S1.16. Engine docstrings refer to Algorithm 1 without obsolete pseudocode line numbers; Python line references in this edition's review matrix identify the current implementation.
+The Merchant diagram checks cancellation first. The interaction matrix includes the grocery-status dependency between Store and Restaurant through the Order and clarifies that Customer does not observe preparation progress. Those 8 September corrections were documentation-only. The 13 September edition changed the distance and movement model described in \S1.7--1.8 and \S1.16. Python line references in the retained review matrix identify the 13 September implementation; use names and current source for this edition.
 
 \section{Validation Evidence and Review Snapshot}\label{sec:validation}
+\subsection{Paired-Controller Validation (17 September 2026)}
+The complete engine, controller and headless visualizer suite passed 42 tests in the existing \code{abms} environment. The three controller tests check shared food inputs and Driver activation across policies, paired CSV arithmetic and bootstrap interval presence, and visualizer Reset with the same scenario. A separate two-replication smoke run at $p^*=0.5$ with sensitivity points $0$ and $1$ produced six complete seven-file engine exports, two scenario JSON files, paired differences, statistics and a manifest. These are software acceptance checks using illustrative parameters, not empirical findings or sufficient replication for research inference. The historical 13 September review snapshot follows.
+
 \subsection{Method and Result}
-Validation date: 13 September 2026. Inspect the changed matching, movement, tariff and metadata implementation; update behavioral tests; run the complete engine and headless visualizer suites. Rebuild this PDF and verify extracted text and rendered pages. Historical fault-injection probes P1/P2 were not rerun.
+The following Manhattan-baseline review snapshot is dated 13 September 2026. Its counts, hashes and Python line references identify that historical source, rather than the 17 September paired-controller edition. It inspected matching, movement, tariff and metadata implementation, ran the engine and headless visualizer suites, and rendered the then-current PDF. Historical fault-injection probes P1/P2 were not rerun.
 
 Run from the project root using the available environment:
 \begin{verbatim}
@@ -691,7 +771,7 @@ One-day acceptance runs use seed 42 and the default CSV. Each produces 1440 KPI 
 Restaurant and Store PREPARING-cancelled-unit aggregates are zero in all three runs. Identical input, seed and runtime reproduce the new baseline; old diagonal-baseline outputs are not expected to match.
 
 \subsection{Content Hashes}
-SHA-256 identifies the reviewed bytes; line references below apply to those files. Updating or rebuilding the PDF changes its hash. The original PDF is preserved as \path{backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_review_20260908.pdf}. The immediate pre-change PDF is separately preserved as \path{backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_manhattan_20260913.pdf}.
+These SHA-256 values identify the 13 September reviewed bytes; line references below apply to that historical snapshot. The 17 September controller manifest records current engine/controller bytes for each experiment. Updating or rebuilding the PDF changes its hash. The original PDF is preserved as \path{backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_review_20260908.pdf}. The immediate pre-Manhattan PDF is separately preserved as \path{backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_manhattan_20260913.pdf}.
 \begin{longtable}{P{48mm}P{113mm}}
 \toprule Artifact & SHA-256 of review input\\\midrule\endfirsthead
 \toprule Artifact & SHA-256 of review input (continued)\\\midrule\endhead

@@ -305,7 +305,7 @@ class GridVisualizer:
         self.run_state = "PAUSED"
         self.pause_button.label.set_text("Resume")
         try:
-            reset_model = IntegratedDeliveryModel(self.config)
+            reset_model = IntegratedDeliveryModel(self.config, scenario=self.model.experiment_scenario)
             if reset_model.demand_sha256 != self.model.demand_sha256:
                 raise ValueError("Demand CSV changed; restore it to reset with identical inputs.")
         except (OSError, ValueError) as exc:

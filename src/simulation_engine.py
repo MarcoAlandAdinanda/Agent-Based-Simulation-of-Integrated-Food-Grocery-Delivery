@@ -17,7 +17,7 @@ import json
 import math
 import platform
 from collections import Counter
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
@@ -108,6 +108,84 @@ class SimulationConfig:
         object.__setattr__(self, "p_integration", float(self.p_integration))
         object.__setattr__(self, "seed", int(self.seed))
         object.__setattr__(self, "demand_csv", Path(self.demand_csv).expanduser().resolve())
+
+
+@dataclass(frozen=True)
+class ScenarioOrder:
+    created_tick: int
+    customer_pos: tuple[int, int]
+    integration_uniform: float
+    restaurant_index: int
+    store_index: int
+    food_preparation: int
+    food_item_value: int
+    grocery_preparation: int
+    grocery_item_value: int
+
+
+@dataclass(frozen=True)
+class ExperimentScenario:
+    """Exogenous day shared by all policies in one paired replication."""
+    seed: int
+    demand_sha256: str
+    driver_positions: tuple[tuple[int, int], ...]
+    restaurant_positions: tuple[tuple[int, int], ...]
+    store_positions: tuple[tuple[int, int], ...]
+    demand_schedule: tuple[int, ...]
+    orders: tuple[ScenarioOrder, ...]
+    driver_permutations: tuple[tuple[int, ...], ...]
+
+    @property
+    def sha256(self) -> str:
+        payload = json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND_CSV) -> ExperimentScenario:
+    """Pre-draw all exogenous values, including potential grocery for food-only orders."""
+    config = SimulationConfig(p_integration=0, seed=seed, demand_csv=demand_csv)
+    csv_bytes = config.demand_csv.read_bytes()
+    weights = load_hourly_weights(csv_bytes)
+    position_seed, demand_seed, order_seed, activation_seed = np.random.SeedSequence(seed).spawn(4)
+    positions_rng = np.random.default_rng(position_seed)
+    demand_rng = np.random.default_rng(demand_seed)
+    order_rng = np.random.default_rng(order_seed)
+    activation_rng = np.random.default_rng(activation_seed)
+
+    def positions(count: int) -> tuple[tuple[int, int], ...]:
+        return tuple((int(positions_rng.integers(GRID_WIDTH)),
+                      int(positions_rng.integers(GRID_HEIGHT))) for _ in range(count))
+
+    def nonnegative_normal(mean: float, std: float) -> int:
+        return math.ceil(max(0, order_rng.normal(mean, std)))
+
+    _, schedule = build_demand_schedule(weights, demand_rng)
+    orders = []
+    for tick, count in enumerate(schedule):
+        for _ in range(count):
+            orders.append(ScenarioOrder(
+                created_tick=tick,
+                customer_pos=(int(order_rng.integers(GRID_WIDTH)),
+                              int(order_rng.integers(GRID_HEIGHT))),
+                integration_uniform=float(order_rng.random()),
+                restaurant_index=int(order_rng.integers(NUM_RESTAURANTS)),
+                store_index=int(order_rng.integers(NUM_STORES)),
+                food_preparation=nonnegative_normal(15, 3),
+                food_item_value=nonnegative_normal(30000, 10000),
+                grocery_preparation=nonnegative_normal(20, 10),
+                grocery_item_value=nonnegative_normal(50000, 20000),
+            ))
+    return ExperimentScenario(
+        seed=seed,
+        demand_sha256=hashlib.sha256(csv_bytes).hexdigest(),
+        driver_positions=positions(NUM_DRIVERS),
+        restaurant_positions=positions(NUM_RESTAURANTS),
+        store_positions=positions(NUM_STORES),
+        demand_schedule=tuple(schedule),
+        orders=tuple(orders),
+        driver_permutations=tuple(tuple(int(i) for i in activation_rng.permutation(NUM_DRIVERS))
+                                  for _ in range(HORIZON)),
+    )
 
 
 def load_hourly_weights(csv_bytes: bytes) -> np.ndarray:
@@ -450,9 +528,10 @@ class Driver(mesa.Agent):
 
 
 class IntegratedDeliveryModel(mesa.Model):
-    def __init__(self, config: SimulationConfig):
+    def __init__(self, config: SimulationConfig, scenario: ExperimentScenario | None = None):
         super().__init__(rng=config.seed)
         self.config = config
+        self.experiment_scenario = scenario
         self.grid = MultiGrid(GRID_WIDTH, GRID_HEIGHT, torus=False)
         self.tick_counter = 0  # Next domain tick; never use Mesa's internal clock here.
         self.orders: dict[int, Order] = {}
@@ -461,17 +540,43 @@ class IntegratedDeliveryModel(mesa.Model):
         self.kpi_records: list[dict] = []
         self.last_driver_activation_order: tuple[int, ...] = ()
         self.platform_revenue = ZERO
-        self.drivers = self._initialize_agents(Driver, NUM_DRIVERS)
-        self.restaurants = self._initialize_agents(Restaurant, NUM_RESTAURANTS)
-        self.stores = self._initialize_agents(Store, NUM_STORES)
-        self.drivers_by_id = {a.unique_id: a for a in self.drivers}
-        self.merchants_by_id = {a.unique_id: a for a in (*self.restaurants, *self.stores)}
         csv_bytes = config.demand_csv.read_bytes()
         self.demand_sha256 = hashlib.sha256(csv_bytes).hexdigest()
         self.hourly_weights = load_hourly_weights(csv_bytes)
-        self.hourly_demand, self.demand_schedule = build_demand_schedule(self.hourly_weights, self.rng)
+        if scenario is not None:
+            self._validate_scenario(scenario)
+        self.drivers = self._initialize_agents(
+            Driver, NUM_DRIVERS, scenario.driver_positions if scenario else None)
+        self.restaurants = self._initialize_agents(
+            Restaurant, NUM_RESTAURANTS, scenario.restaurant_positions if scenario else None)
+        self.stores = self._initialize_agents(
+            Store, NUM_STORES, scenario.store_positions if scenario else None)
+        self.drivers_by_id = {a.unique_id: a for a in self.drivers}
+        self.merchants_by_id = {a.unique_id: a for a in (*self.restaurants, *self.stores)}
+        if scenario is None:
+            self.hourly_demand, self.demand_schedule = build_demand_schedule(self.hourly_weights, self.rng)
+        else:
+            self.demand_schedule = list(scenario.demand_schedule)
+            self.hourly_demand = [sum(self.demand_schedule[h * 60:(h + 1) * 60]) for h in range(24)]
         self.specification_sha256 = (hashlib.sha256(SPECIFICATION_PDF.read_bytes()).hexdigest()
                                      if SPECIFICATION_PDF.is_file() else None)
+
+    def _validate_scenario(self, scenario: ExperimentScenario) -> None:
+        if scenario.seed != self.config.seed or scenario.demand_sha256 != self.demand_sha256:
+            raise ValueError("Scenario seed or demand CSV hash does not match configuration.")
+        if (len(scenario.driver_positions) != NUM_DRIVERS
+                or len(scenario.restaurant_positions) != NUM_RESTAURANTS
+                or len(scenario.store_positions) != NUM_STORES
+                or len(scenario.demand_schedule) != HORIZON
+                or sum(scenario.demand_schedule) != DAILY_CUSTOMERS
+                or len(scenario.orders) != DAILY_CUSTOMERS
+                or len(scenario.driver_permutations) != HORIZON):
+            raise ValueError("Scenario dimensions do not match the model baseline.")
+        ticks = [t for t, n in enumerate(scenario.demand_schedule) for _ in range(n)]
+        if any(o.created_tick != t for o, t in zip(scenario.orders, ticks)):
+            raise ValueError("Scenario order creation ticks do not match demand schedule.")
+        if any(sorted(p) != list(range(NUM_DRIVERS)) for p in scenario.driver_permutations):
+            raise ValueError("Scenario contains an invalid driver permutation.")
 
     @property
     def finished(self) -> bool:
@@ -480,11 +585,11 @@ class IntegratedDeliveryModel(mesa.Model):
     def _random_position(self) -> tuple[int, int]:
         return int(self.rng.integers(GRID_WIDTH)), int(self.rng.integers(GRID_HEIGHT))
 
-    def _initialize_agents(self, agent_class, count):
+    def _initialize_agents(self, agent_class, count, positions=None):
         agents = []
-        for _ in range(count):
+        for index in range(count):
             agent = agent_class(self)
-            self.grid.place_agent(agent, self._random_position())
+            self.grid.place_agent(agent, positions[index] if positions is not None else self._random_position())
             agents.append(agent)
         return agents
 
@@ -494,19 +599,31 @@ class IntegratedDeliveryModel(mesa.Model):
     def _create_order(self) -> Order:
         """PDF §1.5,1.10,1.15: one customer, one order, independently drawn components."""
         customer = Customer(self)
-        self.grid.place_agent(customer, self._random_position())
-        integrated = bool(self.rng.binomial(1, self.config.p_integration))
-        restaurant = self.restaurants[int(self.rng.integers(len(self.restaurants)))]
-        store = self.stores[int(self.rng.integers(len(self.stores)))] if integrated else None
+        exogenous = (self.experiment_scenario.orders[len(self.orders)]
+                     if self.experiment_scenario is not None else None)
+        self.grid.place_agent(customer, exogenous.customer_pos if exogenous else self._random_position())
+        if exogenous is None:
+            integrated = bool(self.rng.binomial(1, self.config.p_integration))
+            restaurant = self.restaurants[int(self.rng.integers(len(self.restaurants)))]
+            store = self.stores[int(self.rng.integers(len(self.stores)))] if integrated else None
+            food_preparation = self._normal_nonnegative_integer(15, 3)
+            food_item_value = self._normal_nonnegative_integer(30000, 10000)
+        else:
+            integrated = exogenous.integration_uniform < self.config.p_integration
+            restaurant = self.restaurants[exogenous.restaurant_index]
+            store = self.stores[exogenous.store_index] if integrated else None
+            food_preparation = exogenous.food_preparation
+            food_item_value = exogenous.food_item_value
         order_id = len(self.orders) + 1
         food = MerchantOrderComponent(order_id, restaurant.unique_id, "FOOD", self.tick_counter,
-                                      self._normal_nonnegative_integer(15, 3),
-                                      self._normal_nonnegative_integer(30000, 10000))
+                                      food_preparation, food_item_value)
         grocery = None
         if store is not None:
             grocery = MerchantOrderComponent(order_id, store.unique_id, "GROCERY", self.tick_counter,
-                                             self._normal_nonnegative_integer(20, 10),
-                                             self._normal_nonnegative_integer(50000, 20000))
+                                             (exogenous.grocery_preparation if exogenous else
+                                              self._normal_nonnegative_integer(20, 10)),
+                                             (exogenous.grocery_item_value if exogenous else
+                                              self._normal_nonnegative_integer(50000, 20000)))
             store.components[order_id] = grocery
         restaurant.components[order_id] = food
         order = Order(order_id, customer.unique_id, tuple(customer.pos),
@@ -569,7 +686,10 @@ class IntegratedDeliveryModel(mesa.Model):
             customer.step()
         for merchant in (*self.stores, *self.restaurants):
             merchant.step()
-        activation = [self.drivers[int(i)] for i in self.rng.permutation(len(self.drivers))]
+        permutation = (self.experiment_scenario.driver_permutations[tick]
+                       if self.experiment_scenario is not None
+                       else self.rng.permutation(len(self.drivers)))
+        activation = [self.drivers[int(i)] for i in permutation]
         self.last_driver_activation_order = tuple(driver.unique_id for driver in activation)
         for driver in activation:
             driver.step()
@@ -742,10 +862,14 @@ class IntegratedDeliveryModel(mesa.Model):
             except PackageNotFoundError:
                 packages[name] = None
         return {
-            "schema_version": 2,
+            "schema_version": 3 if self.experiment_scenario is not None else 2,
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed},
+            "experiment_scenario": ({"sha256": self.experiment_scenario.sha256,
+                                     "seed": self.experiment_scenario.seed,
+                                     "demand_sha256": self.experiment_scenario.demand_sha256}
+                                    if self.experiment_scenario is not None else None),
             "baseline": {"width": GRID_WIDTH, "height": GRID_HEIGHT, "torus": False,
                          "drivers": NUM_DRIVERS, "restaurants": NUM_RESTAURANTS,
                          "stores": NUM_STORES, "daily_customers": DAILY_CUSTOMERS,
@@ -760,7 +884,8 @@ class IntegratedDeliveryModel(mesa.Model):
                 "merchant_selection": "independent uniform draws by merchant type",
                 "integration": "one Bernoulli draw at order creation; no independent grocery demand",
                 "activation": "generate, customers, stores, restaurants, shuffled drivers, resolve, KPI",
-                "driver_shuffle": "NumPy model RNG permutation each tick",
+                "driver_shuffle": ("shared pre-drawn permutation each tick" if self.experiment_scenario is not None
+                                   else "NumPy model RNG permutation each tick"),
                 "hour_allocation": "largest remainder; earlier hour wins ties",
                 "minute_allocation": "divmod; random distinct minute slots for remainder",
                 "ready_tick": "created_tick + preparation_duration (zero allowed)",
@@ -769,6 +894,8 @@ class IntegratedDeliveryModel(mesa.Model):
                 "movement": "Von Neumann four-direction neighbors and current cell; squared Euclidean to target, then (x, y)",
                 "cancellation_accounting": "PREPARING only; merchant unit/product-value KPIs; no payment postings",
                 "replications": 1,
+                "random_inputs": ("pre-drawn scenario shared across paired runs" if self.experiment_scenario is not None
+                                  else "single model RNG"),
                 "horizon": "hard stop after tick 1439; no drain or forced terminal status",
                 "busy_tick": "initial state non-IDLE or successful claim during IDLE activation",
             },

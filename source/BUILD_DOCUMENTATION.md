@@ -2,7 +2,11 @@
 
 The editable source is `Integrated_Food_Grocery_Delivery_Model_Documentation.tex` in this directory. It contains the complete document, native TikZ diagrams, historical review findings, 39-test evidence index, and 28-row traceability matrix. No extracted PDF images or generated include files are required to build it.
 
-The Manhattan edition dated 13 September 2026 preserves sections 1.1–1.22, the three agent diagrams, interaction matrix, visualization, Python/CLI interfaces, exports and review appendices. It updates the engine, tests and illustrative runs for Manhattan matching/billing and four-direction movement guided by squared Euclidean distance. Export-recovery probes from 8 September remain explicitly historical; those defects are outside this change.
+The paired experiment edition dated 17 September 2026 adds the controller, shared exogenous-day input, paired statistics, sensitivity analysis, and scenario provenance. It preserves the 13 September Manhattan geometry and Store-first route. The 13 September review appendices are explicitly historical; the new validation note covers the controller.
+
+On the current Windows host, Application Control blocks the cached Tectonic executable even when execution is requested outside the sandbox. The published PDF therefore preserves the previous 23-page edition and adds a front revision notice plus three English revision pages in matching document style. The editable `.tex` is the complete integrated 17 September source and should be compiled with Tectonic or pdfLaTeX on a host where a TeX compiler is allowed. The PDF revision notice identifies exactly which earlier statements it supersedes. Do not treat the published PDF as a byte-for-byte compilation of the current `.tex`.
+
+The published fallback can be reproduced with `source/build_paired_revision_fallback.py` using the bundled PDF dependencies. It reads `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_paired_20260917.pdf` and writes a staged PDF under `tmp/pdfs/documentation_build`; it does not overwrite the published file. A rerun produced the same SHA-256 as the published PDF. The fallback is an interim publication path; compile the integrated `.tex` when a TeX compiler becomes available.
 
 ## Prerequisites
 
@@ -85,7 +89,7 @@ One-day runs for integration probabilities 0, 0.5 and 1, seed 42, each produced 
 
 Two historical fault-injection probes reproduced the export issues documented in Appendix A on 8 September: a write failure leaves a nonempty destination that blocks retry, and a close-time export failure is not retried by a later close callback. These probes were not rerun for this change; no production fix is included.
 
-Final PDF acceptance requires a clean compilation, resolved references, inspection of every rendered page, source/test/input hash checks, preserved backups, and a fresh model export recording the final PDF hash without advancing simulation time.
+For a future native-LaTeX build, acceptance requires a clean compilation, resolved references, inspection of every rendered page, source/test/input hash checks, preserved backups, and a fresh model export recording the final PDF hash without advancing simulation time.
 
 Final QA on 13 September 2026: **23 pages inspected** after rendering at 115 dpi;
 no LaTeX warnings, unresolved references, missing glyphs or out-of-page text.
@@ -93,3 +97,5 @@ All 39 test locations and current source/test/input hashes were checked against
 the document. Both PDF backups were verified. After publishing the final PDF,
 the actual/billed-leg export test passed for food-only and integrated orders,
 including schema 2, movement policies and the exact final PDF hash.
+
+The 17 September paired experiment suite passed **42 tests** in `abms` (the earlier 39 plus three controller tests). A two-replication, three-probability smoke experiment produced six full engine exports, paired results and scenario files. The revised published PDF has 27 A4 pages: one front notice, the 23-page preserved baseline, and three revision pages. All pages were rendered for layout review; the four new pages were inspected at 120 dpi. The native LaTeX source has not been compiled on this host because of the Windows Application Control block.

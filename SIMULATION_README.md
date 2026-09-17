@@ -23,14 +23,43 @@ tidak ada nilai default. Gunakan `0` untuk food-only atau `1` untuk seluruh orde
 integrated. Setiap order tetap mengandung food, dan tidak ada demand grocery
 terpisah atau penggabungan dua order independen.
 
+### Eksperimen berpasangan dan sensitivitas
+
+Pengendali `src/simulation_experiments.py` membuat satu skenario acak bersama per
+replikasi, menjalankan `p=0` dan `p=p*` pada skenario tersebut, lalu menghitung
+selisih KPI di tingkat hari. Contoh berikut menggunakan `0.5` hanya sebagai
+placeholder; ganti dengan nilai empiris saat tersedia:
+
+```powershell
+python -B src/simulation_experiments.py --p-integrated 0.5 --replications 30 --sensitivity
+```
+
+Opsi `--sensitivity` menambah grid `0,0.25,0.5,0.75,1` secara default. Gunakan
+`--p-values` untuk mengubah grid, `--seed-start` untuk jadwal seed, dan
+`--demand-csv` untuk input permintaan. Semua probabilitas dalam satu replikasi
+memakai jadwal pelanggan, atribut food, posisi awal, serta urutan aktivasi
+Driver yang sama. Calon grocery disiapkan dalam skenario tetapi hanya menjadi
+komponen order ketika customer memilih integrasi; rute tetap Store → Restaurant
+→ Customer. Seed yang sama pada dua CLI run biasa tidak memberi pairing ini.
+
+Hasil tersimpan di direktori unik `output/experiments`: skenario per replikasi,
+`run_summaries.csv`, `paired_differences.csv`, `paired_statistics.csv`,
+`manifest.json`, dan ekspor lengkap masing-masing run. `--summary-only` dapat
+melewati ekspor lengkap. `--visualize-replication 1` membuka satu replikasi
+pilihan setelah batch; gunakan `--visualize-condition baseline` untuk melihat
+food-only (default: integrated). Reset di visualizer mempertahankan skenario
+bersama. Selang kepercayaan 95% dihitung dengan bootstrap pasangan hari, bukan
+bootstrap order individu.
+
 Keduanya menerima `--seed` (default 42), `--demand-csv`, dan `--output-dir`.
 Lokasi CSV default ditentukan relatif terhadap proyek, bukan working directory.
 Kolom yang digunakan adalah `hour` dan `avg_demand`; bobot dirata-ratakan per jam
 melintasi seluruh baris hari, kemudian dinormalisasi. CSV default berisi tujuh hari.
 
 Ukuran grid 50x50, populasi 5 Driver / 35 Restaurant / 15 Store, 300 Customer,
-timeout 60 menit, dan horizon 1440 tick tetap. Tidak ada flag untuk mengubah
-baseline tersebut atau menjalankan multi-replikasi secara otomatis.
+timeout 60 menit, dan horizon 1440 tick tetap. Engine dan visualizer tidak
+memiliki flag untuk mengubah baseline tersebut atau menjalankan multi-replikasi;
+gunakan pengendali eksperimen di atas untuk batch run.
 
 ## Jarak dan gerak empat arah
 
@@ -204,6 +233,8 @@ Matplotlib 3.11.1. Daftar dependensi yang sama tersedia dalam
 
 Validasi baseline Manhattan pada 13 September 2026: **39 pengujian lulus**
 (32 engine, 7 visualizer headless) dalam environment `abms` dengan versi di atas.
+Pada 17 September 2026, tiga tes pengendali eksperimen menambah total suite
+menjadi **42 pengujian lulus**.
 Pemeriksaan seed 42 untuk `p_integration` 0, 0,5, dan 1 masing-masing menghasilkan
 300 order dan 1440 record KPI serta lolos rekonsiliasi status, jarak, dan keuangan.
 Hasil ilustratif lengkap dan bukti pengujian tercantum dalam PDF; bukan target
