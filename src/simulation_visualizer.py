@@ -73,7 +73,8 @@ class GridVisualizer:
         self.figure.suptitle("Food-Grocery Delivery Simulation", x=0.06, y=0.975,
                              ha="left", fontsize=17, fontweight="bold")
         self.figure.text(0.06, 0.935,
-                         f"PDF baseline  |  300 customers/day  |  pI = {self.config.p_integration:g}  |  seed {self.config.seed}",
+                         f"{self.config.daily_customers} customers/day  |  {self.config.num_drivers} drivers  |  "
+                         f"pI = {self.config.p_integration:g}  |  seed {self.config.seed}",
                          fontsize=10, color="#555555")
         self.axis = self.figure.add_axes((0.055, 0.19, 0.535, 0.70))
         self.info_axis = self.figure.add_axes((0.635, 0.17, 0.345, 0.74))

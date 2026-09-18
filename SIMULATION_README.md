@@ -23,43 +23,68 @@ tidak ada nilai default. Gunakan `0` untuk food-only atau `1` untuk seluruh orde
 integrated. Setiap order tetap mengandung food, dan tidak ada demand grocery
 terpisah atau penggabungan dua order independen.
 
-### Eksperimen berpasangan dan sensitivitas
+### Paired experiments and factorial sensitivity
 
-Pengendali `src/simulation_experiments.py` membuat satu skenario acak bersama per
-replikasi, menjalankan `p=0` dan `p=p*` pada skenario tersebut, lalu menghitung
-selisih KPI di tingkat hari. Contoh berikut menggunakan `0.5` hanya sebagai
-placeholder; ganti dengan nilai empiris saat tersedia:
+The controller `src/simulation_experiments.py` compares `p=0` with an empirical
+`p=p*` within each daily-food-demand and driver-count cell. Every probability
+in a cell uses the same exogenous scenario for that replication. Replace the
+illustrative probability `0.5` below with the empirical value:
 
 ```powershell
-python -B src/simulation_experiments.py --p-integrated 0.5 --replications 30 --sensitivity
+python -B src/simulation_experiments.py --p-integrated 0.5 --replications 30 --sensitivity --summary-only
 ```
 
-Opsi `--sensitivity` menambah grid `0,0.25,0.5,0.75,1` secara default. Gunakan
-`--p-values` untuk mengubah grid, `--seed-start` untuk jadwal seed, dan
-`--demand-csv` untuk input permintaan. Semua probabilitas dalam satu replikasi
-memakai jadwal pelanggan, atribut food, posisi awal, serta urutan aktivasi
-Driver yang sama. Calon grocery disiapkan dalam skenario tetapi hanya menjadi
-komponen order ketika customer memilih integrasi; rute tetap Store → Restaurant
-→ Customer. Seed yang sama pada dua CLI run biasa tidak memberi pairing ini.
+`--sensitivity` evaluates the full Cartesian product of three grids:
 
-Hasil tersimpan di direktori unik `output/experiments`: skenario per replikasi,
-`run_summaries.csv`, `paired_differences.csv`, `paired_statistics.csv`,
-`manifest.json`, dan ekspor lengkap masing-masing run. `--summary-only` dapat
-melewati ekspor lengkap. `--visualize-replication 1` membuka satu replikasi
-pilihan setelah batch; gunakan `--visualize-condition baseline` untuk melihat
-food-only (default: integrated). Reset di visualizer mempertahankan skenario
-bersama. Selang kepercayaan 95% dihitung dengan bootstrap pasangan hari, bukan
-bootstrap order individu.
+| Factor | Grid option | Default levels |
+| --- | --- | --- |
+| Integration probability | `--p-values` | `0,0.25,0.5,0.75,1` |
+| Daily food orders | `--demand-values` | `240,300,360` |
+| Drivers | `--driver-values` | `4,5,6` |
+
+The reference cell is set by `--daily-customers` (300) and `--num-drivers` (5).
+Reference counts, `p=0` and `p=p*` are always included; duplicates are removed.
+Without `--sensitivity`, only the two probabilities at the reference cell run.
+The demand and driver grids are exploratory defaults, not calibrated ranges.
+At `p*=0.5`, the default sensitivity design has 45 conditions and 1350 model
+runs for 30 replications. To retain probability-only sensitivity, add
+`--demand-values 300 --driver-values 5` at the default reference cell.
+
+`--demand-csv` supplies normalized hourly shares; multiplying every CSV weight
+does not change the daily total. Use the count arguments for total demand.
+All probabilities within a cell share food arrivals, order attributes, initial
+positions and driver activation permutations. Separate position streams keep
+merchant locations fixed when fleet size changes. Cells sharing a replication
+seed are dependent day-block observations; they are not additional independent
+replications. The `factorial-v1` generator changes scenario hashes relative to
+the previous paired generator. Potential grocery is instantiated only for
+integrated orders, following Store → Restaurant → Customer.
+
+Outputs under `output/experiments` include scenarios labelled by demand, drivers
+and replication; `run_summaries.csv`, `paired_differences.csv`,
+`paired_statistics.csv`, and `manifest.json`. Each contrast subtracts `p=0`
+at the same demand, fleet size and replication. Pointwise 95% bootstrap
+intervals resample whole day pairs separately for each cell. The new columns
+identify both factors, the reference cell and the primary comparison.
+Additional metrics include cancellation rate, unfinished-order rate, driver
+utilization and daily profit per driver. Read conditional time means with
+completion rate and observation counts.
+
+`--summary-only` skips the seven detailed engine export files per run.
+`--visualize-replication 1` replays the selected day at the reference cell;
+`--visualize-condition baseline` selects food-only (default: integrated).
+Reset retains that scenario and its configured population. Playback adds no
+statistical observation.
 
 Keduanya menerima `--seed` (default 42), `--demand-csv`, dan `--output-dir`.
 Lokasi CSV default ditentukan relatif terhadap proyek, bukan working directory.
 Kolom yang digunakan adalah `hour` dan `avg_demand`; bobot dirata-ratakan per jam
 melintasi seluruh baris hari, kemudian dinormalisasi. CSV default berisi tujuh hari.
 
-Ukuran grid 50x50, populasi 5 Driver / 35 Restaurant / 15 Store, 300 Customer,
-timeout 60 menit, dan horizon 1440 tick tetap. Engine dan visualizer tidak
-memiliki flag untuk mengubah baseline tersebut atau menjalankan multi-replikasi;
-gunakan pengendali eksperimen di atas untuk batch run.
+The engine and visualizer accept `--daily-customers` (default 300) and
+`--num-drivers` (default 5), both positive integers. Grid size 50x50, 35
+Restaurants, 15 Stores, 60-minute timeout and 1440-tick horizon remain fixed.
+Use the experiment controller for batch runs.
 
 ## Jarak dan gerak empat arah
 

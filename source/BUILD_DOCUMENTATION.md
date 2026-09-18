@@ -2,11 +2,11 @@
 
 The editable source is `Integrated_Food_Grocery_Delivery_Model_Documentation.tex` in this directory. It contains the complete document, native TikZ diagrams, historical review findings, 39-test evidence index, and 28-row traceability matrix. No extracted PDF images or generated include files are required to build it.
 
-The paired experiment edition dated 17 September 2026 adds the controller, shared exogenous-day input, paired statistics, sensitivity analysis, and scenario provenance. It preserves the 13 September Manhattan geometry and Store-first route. The 13 September review appendices are explicitly historical; the new validation note covers the controller.
+The factorial sensitivity edition dated 18 September 2026 extends the controller to a Cartesian product of integration probability, daily food demand and Driver count. It retains within-cell paired statistics and records population levels in the run, pair, interval and manifest outputs. The 13 September and 17 September validation notes are explicitly historical; the current validation note covers the extended controller.
 
-On the current Windows host, Application Control blocks the cached Tectonic executable even when execution is requested outside the sandbox. The published PDF therefore preserves the previous 23-page edition and adds a front revision notice plus three English revision pages in matching document style. The editable `.tex` is the complete integrated 17 September source and should be compiled with Tectonic or pdfLaTeX on a host where a TeX compiler is allowed. The PDF revision notice identifies exactly which earlier statements it supersedes. Do not treat the published PDF as a byte-for-byte compilation of the current `.tex`.
+The current PDF is compiled directly from the complete English LaTeX source with Tectonic 0.17.0, retaining the original article layout, Latin Modern typography, mathematical notation, tables and native TikZ diagrams. The compiler now runs on this host; the build downloaded missing Latin Modern font resources into the project-local cache. The earlier fallback PDF is preserved as `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_factorial_20260918.pdf`.
 
-The published fallback can be reproduced with `source/build_paired_revision_fallback.py` using the bundled PDF dependencies. It reads `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_paired_20260917.pdf` and writes a staged PDF under `tmp/pdfs/documentation_build`; it does not overwrite the published file. A rerun produced the same SHA-256 as the published PDF. The fallback is an interim publication path; compile the integrated `.tex` when a TeX compiler becomes available.
+The historical 17 September fallback can still be reproduced with `source/build_paired_revision_fallback.py`; it is not the build path for the current document. That script reads the pre-paired backup and writes to `tmp/pdfs/documentation_build`. The current native build is staged separately under `tmp/pdfs/factorial_build` before visual inspection and publication.
 
 ## Prerequisites
 
@@ -23,7 +23,7 @@ Landscape pages use `pdflscape`, supporting both pdfLaTeX and Tectonic's XeTeX e
 From the project root in PowerShell:
 
 ```powershell
-$docBuildDir = 'tmp/pdfs/documentation_build'
+$docBuildDir = 'tmp/pdfs/factorial_build'
 New-Item -ItemType Directory -Force -Path $docBuildDir | Out-Null
 $env:TECTONIC_CACHE_DIR = Join-Path (Get-Location) 'tmp/tools/tectonic-cache'
 $docFontConfig = Join-Path (Get-Location) 'tmp/tools/fonts.conf'
@@ -40,7 +40,7 @@ release ([Windows download](https://github.com/tectonic-typesetting/tectonic/rel
 with pdfLaTeX installed:
 
 ```powershell
-$docBuildDir = 'tmp/pdfs/documentation_build'
+$docBuildDir = 'tmp/pdfs/factorial_build'
 New-Item -ItemType Directory -Force -Path $docBuildDir | Out-Null
 foreach ($docPass in 1..2) {
     pdflatex -interaction=nonstopmode -halt-on-error -file-line-error `
@@ -58,8 +58,8 @@ Recompile if the log still requests another pass. The PDF should have resolved r
 
    ```powershell
    pdftoppm -r 115 -png `
-       tmp/pdfs/documentation_build/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf `
-       tmp/pdfs/documentation_build/page
+       tmp/pdfs/factorial_build/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf `
+       tmp/pdfs/factorial_build/page
    ```
 
 2. Check equations, diagram arrow direction, table wrapping, page transitions, footer numbering, code examples and references. Confirm section 1.1–1.22 and Appendix A–C remain complete.
@@ -70,13 +70,34 @@ After successful QA:
 
 ```powershell
 Copy-Item -LiteralPath `
-    'tmp/pdfs/documentation_build/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf' `
+    'tmp/pdfs/factorial_build/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf' `
     -Destination 'source/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf'
 ```
 
 Rebuilding changes PDF bytes and therefore the SHA-256 stored in metadata for newly constructed models. Existing simulation exports retain their original hash. A rebuild alone does not imply a mechanism change; this edition also changes the distance baseline. Schema 2 describes the unchanged export structure; distance policies and the PDF hash distinguish old and new model runs. Byte-identical PDF builds are not claimed.
 
-## Review validation
+## Current factorial validation (18 September 2026)
+
+The complete suite passed **45 tests** (32 engine, six controller, seven
+headless visualizer) in the existing `abms` environment, with the dependency
+versions recorded below. Acceptance covers positive count validation, exact
+daily totals, fleet size, stable Merchant locations across cells, shared food
+inputs at fixed demand, incompatible-scenario rejection, grid/reference handling,
+within-cell comparisons and Reset at a nondefault population. The small factorial
+test runs 24 models across two demand levels, two fleet levels, three probability
+levels and two independent replications, checking eight saved scenarios and
+factor-specific statistics. This is software validation, not the full research
+experiment with 1350 runs.
+
+The native LaTeX build has no compilation warnings, unresolved references or
+overfull boxes. All pages were rendered with PDFium and inspected, including
+full-size checks of the new experiment tables, equations and TikZ flowchart.
+The pre-factorial PDF is preserved separately; historical backups are unchanged.
+After publication, a two-replication experiment at 24 daily orders and two
+Drivers produced four complete seven-file exports. Their row counts, population
+metadata, scenario and code hashes, and final specification-PDF hash were checked.
+
+## Historical review validation (13 and 17 September 2026)
 
 ```powershell
 conda activate abms

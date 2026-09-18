@@ -653,7 +653,8 @@ class FullRunAndExportTests(unittest.TestCase):
             metadata = json.loads((destination / "metadata.json").read_text())
             self.assertTrue(summary["finished"])
             self.assertEqual(sum(Decimal(o["driver_revenue"]) for o in orders), Decimal(summary["driver_revenue"]))
-            self.assertEqual(metadata["config"], {"p_integration": 0.5, "seed": 42})
+            self.assertEqual(metadata["config"], {"p_integration": 0.5, "seed": 42,
+                                                   "daily_customers": 300, "num_drivers": 5})
             self.assertEqual(len(metadata["demand_input"]["sha256"]), 64)
             self.assertEqual(metadata["policies"]["replications"], 1)
             with self.assertRaises(FileExistsError):

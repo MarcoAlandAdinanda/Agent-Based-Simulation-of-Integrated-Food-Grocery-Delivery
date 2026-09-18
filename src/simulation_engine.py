@@ -96,6 +96,8 @@ class SimulationConfig:
     p_integration: float
     seed: int = DEFAULT_SEED
     demand_csv: Path = DEFAULT_DEMAND_CSV
+    daily_customers: int = DAILY_CUSTOMERS
+    num_drivers: int = NUM_DRIVERS
 
     def __post_init__(self):
         if (isinstance(self.p_integration, bool)
@@ -105,6 +107,11 @@ class SimulationConfig:
             raise ValueError("p_integration must be a finite number between 0 and 1.")
         if isinstance(self.seed, bool) or not isinstance(self.seed, Integral) or self.seed < 0:
             raise ValueError("seed must be a nonnegative integer.")
+        for name in ("daily_customers", "num_drivers"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, Integral) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer.")
+            object.__setattr__(self, name, int(value))
         object.__setattr__(self, "p_integration", float(self.p_integration))
         object.__setattr__(self, "seed", int(self.seed))
         object.__setattr__(self, "demand_csv", Path(self.demand_csv).expanduser().resolve())
@@ -141,25 +148,30 @@ class ExperimentScenario:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND_CSV) -> ExperimentScenario:
+def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND_CSV,
+                              daily_customers: int = DAILY_CUSTOMERS,
+                              num_drivers: int = NUM_DRIVERS) -> ExperimentScenario:
     """Pre-draw all exogenous values, including potential grocery for food-only orders."""
-    config = SimulationConfig(p_integration=0, seed=seed, demand_csv=demand_csv)
+    config = SimulationConfig(p_integration=0, seed=seed, demand_csv=demand_csv,
+                              daily_customers=daily_customers, num_drivers=num_drivers)
     csv_bytes = config.demand_csv.read_bytes()
     weights = load_hourly_weights(csv_bytes)
     position_seed, demand_seed, order_seed, activation_seed = np.random.SeedSequence(seed).spawn(4)
-    positions_rng = np.random.default_rng(position_seed)
+    # Changing fleet size must not relocate Restaurants or Stores in the same day block.
+    driver_seed, restaurant_seed, store_seed = position_seed.spawn(3)
     demand_rng = np.random.default_rng(demand_seed)
     order_rng = np.random.default_rng(order_seed)
     activation_rng = np.random.default_rng(activation_seed)
 
-    def positions(count: int) -> tuple[tuple[int, int], ...]:
-        return tuple((int(positions_rng.integers(GRID_WIDTH)),
-                      int(positions_rng.integers(GRID_HEIGHT))) for _ in range(count))
+    def positions(count: int, child_seed) -> tuple[tuple[int, int], ...]:
+        rng = np.random.default_rng(child_seed)
+        return tuple((int(rng.integers(GRID_WIDTH)),
+                      int(rng.integers(GRID_HEIGHT))) for _ in range(count))
 
     def nonnegative_normal(mean: float, std: float) -> int:
         return math.ceil(max(0, order_rng.normal(mean, std)))
 
-    _, schedule = build_demand_schedule(weights, demand_rng)
+    _, schedule = build_demand_schedule(weights, demand_rng, config.daily_customers)
     orders = []
     for tick, count in enumerate(schedule):
         for _ in range(count):
@@ -178,12 +190,12 @@ def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND
     return ExperimentScenario(
         seed=seed,
         demand_sha256=hashlib.sha256(csv_bytes).hexdigest(),
-        driver_positions=positions(NUM_DRIVERS),
-        restaurant_positions=positions(NUM_RESTAURANTS),
-        store_positions=positions(NUM_STORES),
+        driver_positions=positions(config.num_drivers, driver_seed),
+        restaurant_positions=positions(NUM_RESTAURANTS, restaurant_seed),
+        store_positions=positions(NUM_STORES, store_seed),
         demand_schedule=tuple(schedule),
         orders=tuple(orders),
-        driver_permutations=tuple(tuple(int(i) for i in activation_rng.permutation(NUM_DRIVERS))
+        driver_permutations=tuple(tuple(int(i) for i in activation_rng.permutation(config.num_drivers))
                                   for _ in range(HORIZON)),
     )
 
@@ -211,12 +223,15 @@ def load_hourly_weights(csv_bytes: bytes) -> np.ndarray:
     return hourly / hourly.sum()
 
 
-def build_demand_schedule(weights: np.ndarray, rng: np.random.Generator) -> tuple[list[int], list[int]]:
+def build_demand_schedule(weights: np.ndarray, rng: np.random.Generator,
+                          daily_customers: int = DAILY_CUSTOMERS) -> tuple[list[int], list[int]]:
     """PDF §1.4: exact daily total, stable hour ties, seeded minute remainder."""
-    raw = DAILY_CUSTOMERS * weights
+    if isinstance(daily_customers, bool) or not isinstance(daily_customers, Integral) or daily_customers <= 0:
+        raise ValueError("daily_customers must be a positive integer.")
+    raw = daily_customers * weights
     hourly = np.floor(raw).astype(int)
     priority = sorted(range(24), key=lambda hour: (-(raw[hour] - hourly[hour]), hour))
-    hourly[priority[:DAILY_CUSTOMERS - int(hourly.sum())]] += 1
+    hourly[priority[:daily_customers - int(hourly.sum())]] += 1
     schedule = np.zeros(HORIZON, dtype=int)
     for hour, count in enumerate(hourly):
         base, remainder = divmod(int(count), 60)
@@ -546,7 +561,7 @@ class IntegratedDeliveryModel(mesa.Model):
         if scenario is not None:
             self._validate_scenario(scenario)
         self.drivers = self._initialize_agents(
-            Driver, NUM_DRIVERS, scenario.driver_positions if scenario else None)
+            Driver, config.num_drivers, scenario.driver_positions if scenario else None)
         self.restaurants = self._initialize_agents(
             Restaurant, NUM_RESTAURANTS, scenario.restaurant_positions if scenario else None)
         self.stores = self._initialize_agents(
@@ -554,7 +569,8 @@ class IntegratedDeliveryModel(mesa.Model):
         self.drivers_by_id = {a.unique_id: a for a in self.drivers}
         self.merchants_by_id = {a.unique_id: a for a in (*self.restaurants, *self.stores)}
         if scenario is None:
-            self.hourly_demand, self.demand_schedule = build_demand_schedule(self.hourly_weights, self.rng)
+            self.hourly_demand, self.demand_schedule = build_demand_schedule(
+                self.hourly_weights, self.rng, config.daily_customers)
         else:
             self.demand_schedule = list(scenario.demand_schedule)
             self.hourly_demand = [sum(self.demand_schedule[h * 60:(h + 1) * 60]) for h in range(24)]
@@ -564,18 +580,18 @@ class IntegratedDeliveryModel(mesa.Model):
     def _validate_scenario(self, scenario: ExperimentScenario) -> None:
         if scenario.seed != self.config.seed or scenario.demand_sha256 != self.demand_sha256:
             raise ValueError("Scenario seed or demand CSV hash does not match configuration.")
-        if (len(scenario.driver_positions) != NUM_DRIVERS
+        if (len(scenario.driver_positions) != self.config.num_drivers
                 or len(scenario.restaurant_positions) != NUM_RESTAURANTS
                 or len(scenario.store_positions) != NUM_STORES
                 or len(scenario.demand_schedule) != HORIZON
-                or sum(scenario.demand_schedule) != DAILY_CUSTOMERS
-                or len(scenario.orders) != DAILY_CUSTOMERS
+                or sum(scenario.demand_schedule) != self.config.daily_customers
+                or len(scenario.orders) != self.config.daily_customers
                 or len(scenario.driver_permutations) != HORIZON):
-            raise ValueError("Scenario dimensions do not match the model baseline.")
+            raise ValueError("Scenario dimensions do not match the model configuration.")
         ticks = [t for t, n in enumerate(scenario.demand_schedule) for _ in range(n)]
         if any(o.created_tick != t for o, t in zip(scenario.orders, ticks)):
             raise ValueError("Scenario order creation ticks do not match demand schedule.")
-        if any(sorted(p) != list(range(NUM_DRIVERS)) for p in scenario.driver_permutations):
+        if any(sorted(p) != list(range(self.config.num_drivers)) for p in scenario.driver_permutations):
             raise ValueError("Scenario contains an invalid driver permutation.")
 
     @property
@@ -865,14 +881,15 @@ class IntegratedDeliveryModel(mesa.Model):
             "schema_version": 3 if self.experiment_scenario is not None else 2,
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
-            "config": {"p_integration": self.config.p_integration, "seed": self.config.seed},
+            "config": {"p_integration": self.config.p_integration, "seed": self.config.seed,
+                       "daily_customers": self.config.daily_customers, "num_drivers": self.config.num_drivers},
             "experiment_scenario": ({"sha256": self.experiment_scenario.sha256,
                                      "seed": self.experiment_scenario.seed,
                                      "demand_sha256": self.experiment_scenario.demand_sha256}
                                     if self.experiment_scenario is not None else None),
             "baseline": {"width": GRID_WIDTH, "height": GRID_HEIGHT, "torus": False,
-                         "drivers": NUM_DRIVERS, "restaurants": NUM_RESTAURANTS,
-                         "stores": NUM_STORES, "daily_customers": DAILY_CUSTOMERS,
+                         "drivers": self.config.num_drivers, "restaurants": NUM_RESTAURANTS,
+                         "stores": NUM_STORES, "daily_customers": self.config.daily_customers,
                          "horizon_ticks": HORIZON, "timeout_ticks": TIMEOUT,
                          "km_per_step": KM_PER_STEP, "cost_per_step": COST_PER_STEP,
                          "emission_units_per_step": EMISSION_PER_STEP},
@@ -987,12 +1004,15 @@ def add_simulation_arguments(parser: argparse.ArgumentParser):
                         help="Required integration probability, 0..1 (no baseline default).")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
+    parser.add_argument("--daily-customers", type=int, default=DAILY_CUSTOMERS)
+    parser.add_argument("--num-drivers", type=int, default=NUM_DRIVERS)
     parser.add_argument("--output-dir", type=Path, default=None,
                         help="New or empty output directory; otherwise a unique run directory is created.")
 
 
 def config_from_args(args: argparse.Namespace) -> SimulationConfig:
-    return SimulationConfig(p_integration=args.p_integration, seed=args.seed, demand_csv=args.demand_csv)
+    return SimulationConfig(p_integration=args.p_integration, seed=args.seed, demand_csv=args.demand_csv,
+                            daily_customers=args.daily_customers, num_drivers=args.num_drivers)
 
 
 def main(argv: list[str] | None = None) -> None:
