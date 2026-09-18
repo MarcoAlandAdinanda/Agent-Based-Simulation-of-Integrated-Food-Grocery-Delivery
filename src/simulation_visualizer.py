@@ -19,11 +19,13 @@ from matplotlib.widgets import Button, Slider
 import numpy as np
 
 if __package__:
+    from .simulation_parameters import DEFAULT_VISUALIZER_INTERVAL_MS
     from .simulation_engine import (
         DriverState, IntegratedDeliveryModel,
         add_simulation_arguments, config_from_args,
     )
 else:
+    from simulation_parameters import DEFAULT_VISUALIZER_INTERVAL_MS
     from simulation_engine import (
         DriverState, IntegratedDeliveryModel,
         add_simulation_arguments, config_from_args,
@@ -46,7 +48,7 @@ class GridVisualizer:
     def __init__(
         self,
         model: IntegratedDeliveryModel,
-        interval_ms: int = 50,
+        interval_ms: int = DEFAULT_VISUALIZER_INTERVAL_MS,
         show_driver_ids: bool = True,
         show_routes: bool = True,
         output_dir: Path | str | None = None,
@@ -79,12 +81,14 @@ class GridVisualizer:
         self.axis = self.figure.add_axes((0.055, 0.19, 0.535, 0.70))
         self.info_axis = self.figure.add_axes((0.635, 0.17, 0.345, 0.74))
         self.info_axis.set_axis_off()
-        self.axis.set(xlim=(-0.5, 49.5), ylim=(-0.5, 49.5), xlabel="Grid X", ylabel="Grid Y")
+        width, height = model.grid.width, model.grid.height
+        self.axis.set(xlim=(-0.5, width - 0.5), ylim=(-0.5, height - 0.5),
+                      xlabel="Grid X", ylabel="Grid Y")
         self.axis.set_aspect("equal")
-        self.axis.set_xticks(np.arange(0, 50, 5))
-        self.axis.set_yticks(np.arange(0, 50, 5))
-        self.axis.set_xticks(np.arange(-0.5, 50, 1), minor=True)
-        self.axis.set_yticks(np.arange(-0.5, 50, 1), minor=True)
+        self.axis.set_xticks(np.arange(0, width, 5))
+        self.axis.set_yticks(np.arange(0, height, 5))
+        self.axis.set_xticks(np.arange(-0.5, width, 1), minor=True)
+        self.axis.set_yticks(np.arange(-0.5, height, 1), minor=True)
         self.axis.grid(which="minor", linewidth=0.35, alpha=0.25)
         self.axis.grid(which="major", linewidth=0)
         self.axis.tick_params(which="minor", bottom=False, left=False)
@@ -357,7 +361,7 @@ class GridVisualizer:
 def main(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description="Visualize the PDF food-grocery simulation baseline.")
     add_simulation_arguments(parser)
-    parser.add_argument("--interval-ms", type=int, default=50)
+    parser.add_argument("--interval-ms", type=int, default=DEFAULT_VISUALIZER_INTERVAL_MS)
     parser.add_argument("--hide-driver-ids", action="store_true")
     parser.add_argument("--hide-routes", action="store_true")
     args = parser.parse_args(argv)

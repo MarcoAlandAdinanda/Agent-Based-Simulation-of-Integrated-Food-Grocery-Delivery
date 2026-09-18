@@ -1,0 +1,55 @@
+"""Central values for the food-grocery simulation and experiment design.
+
+Edit this file before starting a run. Set P_INTEGRATION to a value in [0, 1]
+to use it as the CLI default; leave it as None to require an explicit CLI value.
+The hourly demand shape is read from DEFAULT_DEMAND_CSV, not defined here.
+"""
+
+from decimal import Decimal
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DEMAND_CSV = ROOT / "dataset" / "food_hourly_demand_profile.csv"
+
+# Environment, population, and time (one tick is one minute).
+GRID_WIDTH = 50
+GRID_HEIGHT = 50
+NUM_DRIVERS = 5
+NUM_RESTAURANTS = 35
+NUM_STORES = 15
+DAILY_CUSTOMERS = 300
+HORIZON = 1440
+TIMEOUT = 60
+DEFAULT_SEED = 42
+P_INTEGRATION: float | None = None
+
+# Normal(mean, standard deviation) draws. Negative draws are clamped to zero,
+# then rounded up to an integer by the engine.
+FOOD_PREPARATION = (15, 3)
+FOOD_ITEM_VALUE = (30000, 10000)
+GROCERY_PREPARATION = (20, 10)
+GROCERY_ITEM_VALUE = (50000, 20000)
+
+# Distance, operating cost, emissions, and billing.
+KM_PER_STEP = Decimal("0.5")
+COST_PER_STEP = Decimal("200")
+EMISSION_PER_STEP = 60
+DELIVERY_BASE_FEE = Decimal("9000")
+DELIVERY_FEE_PER_KM = Decimal("1000")
+DELIVERY_BASE_DISTANCE_KM = Decimal("1")
+TAX_RATE = Decimal("0.10")
+DRIVER_FEE_SHARE = Decimal("0.8")
+MERCHANT_ADDITION_RATE = Decimal("0.10")
+MERCHANT_DEDUCTION_RATE = Decimal("0.1801")
+MERCHANT_DEDUCTION_MULTIPLIER = Decimal("1.11")
+MERCHANT_DEDUCTION_DISCOUNT = Decimal("0.02")
+
+# Paired experiment defaults. For paired comparisons P_INTEGRATION must be > 0.
+DEFAULT_REPLICATIONS = 30
+DEFAULT_PROBABILITY_VALUES = "0,0.25,0.5,0.75,1"
+DEFAULT_DEMAND_VALUES = "240,300,360"
+DEFAULT_DRIVER_VALUES = "4,5,6"
+BOOTSTRAP_RESAMPLES = 10000
+BOOTSTRAP_QUANTILES = (0.025, 0.975)
+BOOTSTRAP_SEED_BASE = 9_170_000
+DEFAULT_VISUALIZER_INTERVAL_MS = 50

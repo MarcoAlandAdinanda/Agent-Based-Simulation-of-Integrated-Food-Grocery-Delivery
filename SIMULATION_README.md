@@ -18,10 +18,25 @@ python -B src/simulation_engine.py --p-integration 0.5
 python -B src/simulation_visualizer.py --p-integration 0.5
 ```
 
-`0.5` di atas hanya contoh input eksperimen. `--p-integration` wajib diberikan;
-tidak ada nilai default. Gunakan `0` untuk food-only atau `1` untuk seluruh order
+`0.5` di atas hanya contoh input eksperimen. Secara bawaan `P_INTEGRATION = None`
+di `src/simulation_parameters.py`, sehingga `--p-integration` wajib diberikan.
+Jika `P_INTEGRATION` diisi angka 0 sampai 1, angka itu menjadi default CLI;
+argumen CLI tetap dapat menggantinya. Gunakan `0` untuk food-only atau `1` untuk seluruh order
 integrated. Setiap order tetap mengandung food, dan tidak ada demand grocery
 terpisah atau penggabungan dua order independen.
+
+## Mengubah parameter terpusat
+
+Ubah nilai di `src/simulation_parameters.py` sebelum menjalankan simulasi.
+File tersebut memuat ukuran populasi dan grid, waktu, distribusi durasi dan
+nilai produk, tarif, pajak, biaya, emisi, serta default desain eksperimen.
+`P_INTEGRATION = None` mempertahankan input probabilitas wajib melalui CLI;
+misalnya ubah menjadi `P_INTEGRATION = 0.5` untuk memakai nilai default itu.
+Controller eksperimen memerlukan nilai utama lebih besar dari nol karena
+membandingkannya dengan baseline `p=0`. Pola permintaan per jam tetap dibaca
+dari `DEFAULT_DEMAND_CSV`, sedangkan total order harian diatur oleh
+`DAILY_CUSTOMERS` atau `--daily-customers`. Restart proses Python setelah
+mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 
 ### Paired experiments and factorial sensitivity
 

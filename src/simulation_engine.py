@@ -31,17 +31,31 @@ import numpy as np
 import pandas as pd
 from mesa.space import MultiGrid
 
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_DEMAND_CSV = ROOT / "dataset" / "food_hourly_demand_profile.csv"
+if __package__:
+    from .simulation_parameters import (
+        ROOT, DEFAULT_DEMAND_CSV, GRID_WIDTH, GRID_HEIGHT, NUM_DRIVERS,
+        NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TIMEOUT,
+        DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
+        FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
+        GROCERY_ITEM_VALUE, DELIVERY_BASE_FEE, DELIVERY_FEE_PER_KM,
+        DELIVERY_BASE_DISTANCE_KM, TAX_RATE, DRIVER_FEE_SHARE,
+        MERCHANT_ADDITION_RATE, MERCHANT_DEDUCTION_RATE,
+        MERCHANT_DEDUCTION_MULTIPLIER, MERCHANT_DEDUCTION_DISCOUNT,
+    )
+else:
+    from simulation_parameters import (
+        ROOT, DEFAULT_DEMAND_CSV, GRID_WIDTH, GRID_HEIGHT, NUM_DRIVERS,
+        NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TIMEOUT,
+        DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
+        FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
+        GROCERY_ITEM_VALUE, DELIVERY_BASE_FEE, DELIVERY_FEE_PER_KM,
+        DELIVERY_BASE_DISTANCE_KM, TAX_RATE, DRIVER_FEE_SHARE,
+        MERCHANT_ADDITION_RATE, MERCHANT_DEDUCTION_RATE,
+        MERCHANT_DEDUCTION_MULTIPLIER, MERCHANT_DEDUCTION_DISCOUNT,
+    )
+
 SPECIFICATION_PDF = ROOT / "source" / "Integrated_Food_Grocery_Delivery_Model_Documentation.pdf"
 DEFAULT_OUTPUT_ROOT = ROOT / "output" / "simulations"
-GRID_WIDTH = GRID_HEIGHT = 50
-NUM_DRIVERS, NUM_RESTAURANTS, NUM_STORES = 5, 35, 15
-DAILY_CUSTOMERS, HORIZON, TIMEOUT = 300, 1440, 60
-DEFAULT_SEED = 42
-KM_PER_STEP = Decimal("0.5")
-COST_PER_STEP = Decimal("200")
-EMISSION_PER_STEP = 60
 ZERO = Decimal("0")
 FINANCIAL_NOTE = (
     "PREPARING cancellations are recorded as merchant unit and product-value KPIs only. "
@@ -182,10 +196,10 @@ def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND
                 integration_uniform=float(order_rng.random()),
                 restaurant_index=int(order_rng.integers(NUM_RESTAURANTS)),
                 store_index=int(order_rng.integers(NUM_STORES)),
-                food_preparation=nonnegative_normal(15, 3),
-                food_item_value=nonnegative_normal(30000, 10000),
-                grocery_preparation=nonnegative_normal(20, 10),
-                grocery_item_value=nonnegative_normal(50000, 20000),
+                food_preparation=nonnegative_normal(*FOOD_PREPARATION),
+                food_item_value=nonnegative_normal(*FOOD_ITEM_VALUE),
+                grocery_preparation=nonnegative_normal(*GROCERY_PREPARATION),
+                grocery_item_value=nonnegative_normal(*GROCERY_ITEM_VALUE),
             ))
     return ExperimentScenario(
         seed=seed,
@@ -250,8 +264,9 @@ def manhattan(a: tuple[int, int], b: tuple[int, int]) -> int:
 def merchant_revenue(item_value: int) -> Decimal:
     """Exact decimal evaluation of PDF §1.18; no intermediate rounding."""
     value = Decimal(item_value)
-    return (value + Decimal("0.10") * value
-            - Decimal("0.1801") * Decimal("1.11") * value * (1 - Decimal("0.02")))
+    return (value + MERCHANT_ADDITION_RATE * value
+            - MERCHANT_DEDUCTION_RATE * MERCHANT_DEDUCTION_MULTIPLIER
+            * value * (1 - MERCHANT_DEDUCTION_DISCOUNT))
 
 
 def elapsed(end: int | None, start: int | None) -> int | None:
@@ -622,8 +637,8 @@ class IntegratedDeliveryModel(mesa.Model):
             integrated = bool(self.rng.binomial(1, self.config.p_integration))
             restaurant = self.restaurants[int(self.rng.integers(len(self.restaurants)))]
             store = self.stores[int(self.rng.integers(len(self.stores)))] if integrated else None
-            food_preparation = self._normal_nonnegative_integer(15, 3)
-            food_item_value = self._normal_nonnegative_integer(30000, 10000)
+            food_preparation = self._normal_nonnegative_integer(*FOOD_PREPARATION)
+            food_item_value = self._normal_nonnegative_integer(*FOOD_ITEM_VALUE)
         else:
             integrated = exogenous.integration_uniform < self.config.p_integration
             restaurant = self.restaurants[exogenous.restaurant_index]
@@ -637,9 +652,9 @@ class IntegratedDeliveryModel(mesa.Model):
         if store is not None:
             grocery = MerchantOrderComponent(order_id, store.unique_id, "GROCERY", self.tick_counter,
                                              (exogenous.grocery_preparation if exogenous else
-                                              self._normal_nonnegative_integer(20, 10)),
+                                              self._normal_nonnegative_integer(*GROCERY_PREPARATION)),
                                              (exogenous.grocery_item_value if exogenous else
-                                              self._normal_nonnegative_integer(50000, 20000)))
+                                              self._normal_nonnegative_integer(*GROCERY_ITEM_VALUE)))
             store.components[order_id] = grocery
         restaurant.components[order_id] = food
         order = Order(order_id, customer.unique_id, tuple(customer.pos),
@@ -649,9 +664,10 @@ class IntegratedDeliveryModel(mesa.Model):
         if store is not None:
             billable_steps += manhattan(store.pos, restaurant.pos)
         order.billable_distance_km = billable_steps * KM_PER_STEP
-        order.delivery_fee = Decimal(9000) + Decimal(1000) * max(ZERO, order.billable_distance_km - 1)
+        order.delivery_fee = (DELIVERY_BASE_FEE + DELIVERY_FEE_PER_KM
+                              * max(ZERO, order.billable_distance_km - DELIVERY_BASE_DISTANCE_KM))
         item_total = sum(c.item_value for c in order.components)
-        order.tax = Decimal("0.10") * item_total
+        order.tax = TAX_RATE * item_total
         order.customer_payment = item_total + order.tax + order.delivery_fee
         customer.order_id = order_id
         self.customers[customer.unique_id] = customer
@@ -664,7 +680,7 @@ class IntegratedDeliveryModel(mesa.Model):
         if order.status != OrderStatus.COMPLETED or order.settled:
             return
         driver = self.drivers_by_id[order.assigned_driver_id]
-        order.driver_revenue = Decimal("0.8") * order.delivery_fee
+        order.driver_revenue = DRIVER_FEE_SHARE * order.delivery_fee
         driver.revenue += order.driver_revenue
         merchant_total = ZERO
         for component in order.components:
@@ -893,6 +909,27 @@ class IntegratedDeliveryModel(mesa.Model):
                          "horizon_ticks": HORIZON, "timeout_ticks": TIMEOUT,
                          "km_per_step": KM_PER_STEP, "cost_per_step": COST_PER_STEP,
                          "emission_units_per_step": EMISSION_PER_STEP},
+            "parameter_file": {"path": str(Path(__file__).with_name("simulation_parameters.py")),
+                               "sha256": hashlib.sha256(
+                                   Path(__file__).with_name("simulation_parameters.py").read_bytes()
+                               ).hexdigest()},
+            "distribution_parameters": {
+                "food_preparation_mean_std": FOOD_PREPARATION,
+                "food_item_value_mean_std": FOOD_ITEM_VALUE,
+                "grocery_preparation_mean_std": GROCERY_PREPARATION,
+                "grocery_item_value_mean_std": GROCERY_ITEM_VALUE,
+            },
+            "financial_parameters": {
+                "delivery_base_fee": DELIVERY_BASE_FEE,
+                "delivery_fee_per_km": DELIVERY_FEE_PER_KM,
+                "delivery_base_distance_km": DELIVERY_BASE_DISTANCE_KM,
+                "tax_rate": TAX_RATE,
+                "driver_fee_share": DRIVER_FEE_SHARE,
+                "merchant_addition_rate": MERCHANT_ADDITION_RATE,
+                "merchant_deduction_rate": MERCHANT_DEDUCTION_RATE,
+                "merchant_deduction_multiplier": MERCHANT_DEDUCTION_MULTIPLIER,
+                "merchant_deduction_discount": MERCHANT_DEDUCTION_DISCOUNT,
+            },
             "demand_input": {"path": str(self.config.demand_csv), "sha256": self.demand_sha256,
                              "hour_column": "hour", "weight_column": "avg_demand",
                              "aggregation": "mean across daily rows for each hour, then normalize"},
@@ -907,13 +944,15 @@ class IntegratedDeliveryModel(mesa.Model):
                 "minute_allocation": "divmod; random distinct minute slots for remainder",
                 "ready_tick": "created_tick + preparation_duration (zero allowed)",
                 "matching": "Manhattan to first merchant, creation tick, order ID",
-                "billable_distance": "0.5 * (Manhattan Restaurant-Customer + Manhattan Store-Restaurant if integrated)",
+                "billable_distance": (f"{KM_PER_STEP} * (Manhattan Restaurant-Customer + "
+                                      "Manhattan Store-Restaurant if integrated)"),
                 "movement": "Von Neumann four-direction neighbors and current cell; squared Euclidean to target, then (x, y)",
                 "cancellation_accounting": "PREPARING only; merchant unit/product-value KPIs; no payment postings",
                 "replications": 1,
                 "random_inputs": ("pre-drawn scenario shared across paired runs" if self.experiment_scenario is not None
                                   else "single model RNG"),
-                "horizon": "hard stop after tick 1439; no drain or forced terminal status",
+                "horizon": (f"hard stop after tick {HORIZON - 1}; "
+                            "no drain or forced terminal status"),
                 "busy_tick": "initial state non-IDLE or successful claim during IDLE activation",
             },
             "metric_definitions": {
@@ -1000,8 +1039,9 @@ def _json_default(value):
 
 def add_simulation_arguments(parser: argparse.ArgumentParser):
     """Shared CLI contract for the engine and its visualizer."""
-    parser.add_argument("--p-integration", type=float, required=True,
-                        help="Required integration probability, 0..1 (no baseline default).")
+    parser.add_argument("--p-integration", type=float, default=P_INTEGRATION,
+                        required=P_INTEGRATION is None,
+                        help="Integration probability, 0..1; required when P_INTEGRATION is None.")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
     parser.add_argument("--daily-customers", type=int, default=DAILY_CUSTOMERS)

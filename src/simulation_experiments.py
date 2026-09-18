@@ -23,9 +23,19 @@ import numpy as np
 if __package__:
     from .simulation_engine import (DAILY_CUSTOMERS, DEFAULT_DEMAND_CSV, NUM_DRIVERS, ROOT,
                                     IntegratedDeliveryModel, SimulationConfig, build_experiment_scenario)
+    from .simulation_parameters import (
+        DEFAULT_REPLICATIONS, DEFAULT_SEED, P_INTEGRATION, DEFAULT_PROBABILITY_VALUES,
+        DEFAULT_DEMAND_VALUES, DEFAULT_DRIVER_VALUES, BOOTSTRAP_RESAMPLES,
+        BOOTSTRAP_QUANTILES, BOOTSTRAP_SEED_BASE, DEFAULT_VISUALIZER_INTERVAL_MS,
+    )
 else:
     from simulation_engine import (DAILY_CUSTOMERS, DEFAULT_DEMAND_CSV, NUM_DRIVERS, ROOT,
                                    IntegratedDeliveryModel, SimulationConfig, build_experiment_scenario)
+    from simulation_parameters import (
+        DEFAULT_REPLICATIONS, DEFAULT_SEED, P_INTEGRATION, DEFAULT_PROBABILITY_VALUES,
+        DEFAULT_DEMAND_VALUES, DEFAULT_DRIVER_VALUES, BOOTSTRAP_RESAMPLES,
+        BOOTSTRAP_QUANTILES, BOOTSTRAP_SEED_BASE, DEFAULT_VISUALIZER_INTERVAL_MS,
+    )
 
 
 METRICS = (
@@ -109,9 +119,9 @@ def _bootstrap_interval(differences: list[float], seed: int) -> tuple[float | No
         return None, None
     values = np.asarray(differences, dtype=float)
     rng = np.random.default_rng(seed)
-    indices = rng.integers(0, len(values), size=(10000, len(values)))
+    indices = rng.integers(0, len(values), size=(BOOTSTRAP_RESAMPLES, len(values)))
     means = values[indices].mean(axis=1)
-    lower, upper = np.quantile(means, [0.025, 0.975])
+    lower, upper = np.quantile(means, BOOTSTRAP_QUANTILES)
     return float(lower), float(upper)
 
 
@@ -218,7 +228,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
         for metric_index, metric in enumerate(METRICS):
             differences = [row[f"delta_{metric}"] for row in probability_pairs
                            if row[f"delta_{metric}"] is not None]
-            lower, upper = _bootstrap_interval(differences, 9_170_000 + metric_index +
+            lower, upper = _bootstrap_interval(differences, BOOTSTRAP_SEED_BASE + metric_index +
                                                int(probability * 1_000_000))
             statistical_rows.append({
                 "daily_customers": daily_customers, "num_drivers": num_drivers,
@@ -248,10 +258,13 @@ def run_experiment(args: argparse.Namespace) -> Path:
         "demand_csv": str(demand_csv), "demand_sha256": _file_sha256(demand_csv),
         "engine_sha256": _file_sha256(Path(__file__).with_name("simulation_engine.py")),
         "controller_sha256": _file_sha256(Path(__file__)),
+        "parameters_sha256": _file_sha256(Path(__file__).with_name("simulation_parameters.py")),
         "scenario_records": scenario_records,
         "primary_metrics": list(PRIMARY_METRICS),
-        "statistics": "integrated minus p=0 within each demand-driver cell and replication; "
-                      "10000 paired bootstrap resamples, pointwise percentile 95% interval; no pooling across cells",
+        "statistics": ("integrated minus p=0 within each demand-driver cell and replication; "
+                       f"{BOOTSTRAP_RESAMPLES} paired bootstrap resamples, "
+                       f"pointwise percentile {100 * (BOOTSTRAP_QUANTILES[1] - BOOTSTRAP_QUANTILES[0]):g}% "
+                       "interval; no pooling across cells"),
         "replication_unit": "independently seeded day block; cells sharing a replication seed are dependent",
         "visualization_cell": {"daily_customers": args.daily_customers, "num_drivers": args.num_drivers},
         "interpretation": "Grocery demand exists only for integrated orders; integrated route is store-restaurant-customer.",
@@ -275,10 +288,11 @@ def run_experiment(args: argparse.Namespace) -> Path:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run paired ABM replications and optional p-demand-driver sensitivity.")
-    parser.add_argument("--p-integrated", type=float, required=True,
-                        help="Empirical integration probability; 0 < p <= 1.")
-    parser.add_argument("--replications", type=int, default=30)
-    parser.add_argument("--seed-start", type=int, default=42)
+    parser.add_argument("--p-integrated", type=float, default=P_INTEGRATION,
+                        required=P_INTEGRATION is None,
+                        help="Primary integration probability; 0 < p <= 1. Required when P_INTEGRATION is None.")
+    parser.add_argument("--replications", type=int, default=DEFAULT_REPLICATIONS)
+    parser.add_argument("--seed-start", type=int, default=DEFAULT_SEED)
     parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
     parser.add_argument("--daily-customers", type=int, default=DAILY_CUSTOMERS,
                         help="Reference daily food-order count; always included in the sensitivity grid.")
@@ -287,11 +301,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--sensitivity", action="store_true",
                         help="Run the full probability-demand-driver grid, including the reference cell.")
-    parser.add_argument("--p-values", default="0,0.25,0.5,0.75,1",
+    parser.add_argument("--p-values", default=DEFAULT_PROBABILITY_VALUES,
                         help="Comma-separated sensitivity grid; baseline and empirical p are always included.")
-    parser.add_argument("--demand-values", default="240,300,360",
+    parser.add_argument("--demand-values", default=DEFAULT_DEMAND_VALUES,
                         help="Comma-separated daily food-order counts; exploratory defaults, used with --sensitivity.")
-    parser.add_argument("--driver-values", default="4,5,6",
+    parser.add_argument("--driver-values", default=DEFAULT_DRIVER_VALUES,
                         help="Comma-separated driver counts; exploratory defaults, used with --sensitivity.")
     parser.add_argument("--summary-only", action="store_true",
                         help="Skip detailed seven-file exports for each run.")
@@ -299,7 +313,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="After the batch, display this one-based replication at the reference demand and fleet.")
     parser.add_argument("--visualize-condition", choices=("baseline", "integrated"),
                         default="integrated")
-    parser.add_argument("--interval-ms", type=int, default=50)
+    parser.add_argument("--interval-ms", type=int, default=DEFAULT_VISUALIZER_INTERVAL_MS)
     args = parser.parse_args(argv)
     try:
         destination = run_experiment(args)
