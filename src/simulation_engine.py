@@ -112,6 +112,9 @@ class SimulationConfig:
     demand_csv: Path = DEFAULT_DEMAND_CSV
     daily_customers: int = DAILY_CUSTOMERS
     num_drivers: int = NUM_DRIVERS
+    food_preparation_multiplier: float = 1.0
+    grocery_preparation_multiplier: float = 1.0
+    store_selection: str = "uniform"
 
     def __post_init__(self):
         if (isinstance(self.p_integration, bool)
@@ -126,6 +129,13 @@ class SimulationConfig:
             if isinstance(value, bool) or not isinstance(value, Integral) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer.")
             object.__setattr__(self, name, int(value))
+        for name in ("food_preparation_multiplier", "grocery_preparation_multiplier"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be a finite positive number.")
+            object.__setattr__(self, name, float(value))
+        if self.store_selection not in ("uniform", "nearest_restaurant", "nearest_customer"):
+            raise ValueError("store_selection must be uniform, nearest_restaurant or nearest_customer.")
         object.__setattr__(self, "p_integration", float(self.p_integration))
         object.__setattr__(self, "seed", int(self.seed))
         object.__setattr__(self, "demand_csv", Path(self.demand_csv).expanduser().resolve())
@@ -631,6 +641,13 @@ class IntegratedDeliveryModel(mesa.Model):
         """Draw a whole-minute food-ready offset from the fitted Meituan proxy."""
         return self._normal_nonnegative_integer(*FOOD_PREPARATION)
 
+    def _select_store(self, random_index: int, restaurant_pos: tuple[int, int],
+                      customer_pos: tuple[int, int]):
+        if self.config.store_selection == "uniform":
+            return self.stores[random_index]
+        target = restaurant_pos if self.config.store_selection == "nearest_restaurant" else customer_pos
+        return min(enumerate(self.stores), key=lambda pair: (manhattan(pair[1].pos, target), pair[0]))[1]
+
     def _create_order(self) -> Order:
         """PDF §1.5,1.10,1.15: one customer, one order, independently drawn components."""
         customer = Customer(self)
@@ -640,23 +657,27 @@ class IntegratedDeliveryModel(mesa.Model):
         if exogenous is None:
             integrated = bool(self.rng.binomial(1, self.config.p_integration))
             restaurant = self.restaurants[int(self.rng.integers(len(self.restaurants)))]
-            store = self.stores[int(self.rng.integers(len(self.stores)))] if integrated else None
+            store = self._select_store(int(self.rng.integers(len(self.stores))),
+                                       restaurant.pos, customer.pos) if integrated else None
             food_preparation = self._food_preparation_duration()
             food_item_value = self._normal_nonnegative_integer(*FOOD_ITEM_VALUE)
         else:
             integrated = exogenous.integration_uniform < self.config.p_integration
             restaurant = self.restaurants[exogenous.restaurant_index]
-            store = self.stores[exogenous.store_index] if integrated else None
+            store = self._select_store(exogenous.store_index, restaurant.pos,
+                                       customer.pos) if integrated else None
             food_preparation = exogenous.food_preparation
             food_item_value = exogenous.food_item_value
         order_id = len(self.orders) + 1
         food = MerchantOrderComponent(order_id, restaurant.unique_id, "FOOD", self.tick_counter,
-                                      food_preparation, food_item_value)
+                                      math.ceil(food_preparation * self.config.food_preparation_multiplier),
+                                      food_item_value)
         grocery = None
         if store is not None:
             grocery = MerchantOrderComponent(order_id, store.unique_id, "GROCERY", self.tick_counter,
-                                             (exogenous.grocery_preparation if exogenous else
-                                              self._normal_nonnegative_integer(*GROCERY_PREPARATION)),
+                                             math.ceil((exogenous.grocery_preparation if exogenous else
+                                                        self._normal_nonnegative_integer(*GROCERY_PREPARATION))
+                                                       * self.config.grocery_preparation_multiplier),
                                              (exogenous.grocery_item_value if exogenous else
                                               self._normal_nonnegative_integer(*GROCERY_ITEM_VALUE)))
             store.components[order_id] = grocery
@@ -902,7 +923,10 @@ class IntegratedDeliveryModel(mesa.Model):
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed,
-                       "daily_customers": self.config.daily_customers, "num_drivers": self.config.num_drivers},
+                       "daily_customers": self.config.daily_customers, "num_drivers": self.config.num_drivers,
+                       "food_preparation_multiplier": self.config.food_preparation_multiplier,
+                       "grocery_preparation_multiplier": self.config.grocery_preparation_multiplier,
+                       "store_selection": self.config.store_selection},
             "experiment_scenario": ({"sha256": self.experiment_scenario.sha256,
                                      "seed": self.experiment_scenario.seed,
                                      "demand_sha256": self.experiment_scenario.demand_sha256}
@@ -943,7 +967,8 @@ class IntegratedDeliveryModel(mesa.Model):
                              "aggregation": "mean across daily rows for each hour, then normalize"},
             "specification": {"path": str(SPECIFICATION_PDF), "sha256": self.specification_sha256},
             "policies": {
-                "merchant_selection": "independent uniform draws by merchant type",
+                "merchant_selection": ("restaurant uniform; store " + self.config.store_selection +
+                                       "; nearest uses Manhattan distance and lowest index for ties"),
                 "integration": "one Bernoulli draw at order creation; no independent grocery demand",
                 "activation": "generate, customers, stores, restaurants, shuffled drivers, resolve, KPI",
                 "driver_shuffle": ("shared pre-drawn permutation each tick" if self.experiment_scenario is not None
@@ -1054,13 +1079,20 @@ def add_simulation_arguments(parser: argparse.ArgumentParser):
     parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
     parser.add_argument("--daily-customers", type=int, default=DAILY_CUSTOMERS)
     parser.add_argument("--num-drivers", type=int, default=NUM_DRIVERS)
+    parser.add_argument("--food-preparation-multiplier", type=float, default=1.0)
+    parser.add_argument("--grocery-preparation-multiplier", type=float, default=1.0)
+    parser.add_argument("--store-selection", choices=("uniform", "nearest_restaurant", "nearest_customer"),
+                        default="uniform")
     parser.add_argument("--output-dir", type=Path, default=None,
                         help="New or empty output directory; otherwise a unique run directory is created.")
 
 
 def config_from_args(args: argparse.Namespace) -> SimulationConfig:
     return SimulationConfig(p_integration=args.p_integration, seed=args.seed, demand_csv=args.demand_csv,
-                            daily_customers=args.daily_customers, num_drivers=args.num_drivers)
+                            daily_customers=args.daily_customers, num_drivers=args.num_drivers,
+                            food_preparation_multiplier=args.food_preparation_multiplier,
+                            grocery_preparation_multiplier=args.grocery_preparation_multiplier,
+                            store_selection=args.store_selection)
 
 
 def main(argv: list[str] | None = None) -> None:

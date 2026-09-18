@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import tempfile
 import unittest
 from dataclasses import replace
@@ -15,7 +16,7 @@ import matplotlib.pyplot as plt
 
 from src.simulation_engine import (IntegratedDeliveryModel, SimulationConfig,
                                    build_experiment_scenario)
-from src.simulation_experiments import METRICS, _read_count_values, main
+from src.simulation_experiments import METRICS, _read_multipliers, _read_store_selections, main
 from src.simulation_visualizer import GridVisualizer
 
 
@@ -42,23 +43,27 @@ class SharedScenarioTests(unittest.TestCase):
         self.assertEqual(model._metadata()["baseline"]["daily_customers"], 24)
         self.assertEqual(model._metadata()["config"]["num_drivers"], 2)
 
-    def test_count_validation_and_reference_inclusion(self):
-        self.assertEqual(_read_count_values(300, "240,240,360", True, "demand"), [240, 300, 360])
-        self.assertEqual(_read_count_values(300, "invalid", False, "demand"), [300])
+    def test_multiplier_validation_and_reference_inclusion(self):
+        self.assertEqual(_read_multipliers("0.75,1.25"), [0.75, 1.0, 1.25])
+        self.assertEqual(_read_store_selections("nearest_customer"), ["uniform", "nearest_customer"])
         for value in (0, -1, 1.5, True):
             for field in ("daily_customers", "num_drivers"):
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                     SimulationConfig(0.5, **{field: value})
-        for grid in ("0,300", "-1", "2.5", "", "3,", "nan"):
+        for grid in ("0,1", "-1", "", "1,", "nan"):
             with self.subTest(grid=grid), self.assertRaises(ValueError):
-                _read_count_values(300, grid, True, "demand")
+                _read_multipliers(grid)
+        for kwargs in ({"food_preparation_multiplier": 0},
+                       {"grocery_preparation_multiplier": float("nan")},
+                       {"store_selection": "unknown"}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                SimulationConfig(0.44, **kwargs)
 
-    def test_factorial_controller_pairs_only_within_each_cell(self):
+    def test_sensitivity_controller_pairs_matching_food_baselines(self):
         with tempfile.TemporaryDirectory() as temporary:
-            destination = Path(temporary) / "factorial"
-            main(["--p-integrated", "0.5", "--replications", "2", "--sensitivity",
-                  "--daily-customers", "12", "--num-drivers", "1", "--p-values", "0,1,1",
-                  "--demand-values", "12,24", "--driver-values", "1,2", "--summary-only",
+            destination = Path(temporary) / "sensitivity"
+            main(["--p-integrated", "0.44", "--replications", "2", "--sensitivity",
+                  "--daily-customers", "12", "--num-drivers", "1", "--summary-only",
                   "--output-dir", str(destination)])
             def rows(name):
                 with (destination / name).open(newline="", encoding="utf-8") as handle:
@@ -66,25 +71,38 @@ class SharedScenarioTests(unittest.TestCase):
             runs = rows("run_summaries.csv")
             pairs = rows("paired_differences.csv")
             statistics = rows("paired_statistics.csv")
+            effects = rows("sensitivity_effects.csv")
             manifest = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(len(runs), 24)
-            self.assertEqual(len(pairs), 16)
-            self.assertEqual(len(statistics), 8 * len(METRICS))
+            self.assertEqual(len(pairs), 18)
+            self.assertEqual(len(statistics), 9 * len(METRICS))
+            self.assertEqual(len(effects), 8 * len(METRICS))
             self.assertEqual(manifest["model_runs"], 24)
-            self.assertEqual(manifest["scenario_count"], 8)
-            self.assertEqual(len({r["path"] for r in manifest["scenario_records"]}), 8)
-            indexed = {(r["daily_customers"], r["num_drivers"], r["replication"], r["p_integration"]): r
-                       for r in runs}
+            self.assertEqual(manifest["scenario_count"], 2)
+            self.assertEqual(len({r["path"] for r in manifest["scenario_records"]}), 2)
+            indexed = {(r["replication"], r["condition_id"]): r for r in runs}
             self.assertTrue(all(r["generated_orders"] == r["daily_customers"] for r in runs))
             self.assertTrue(all(int(r["observed_pairs"]) <= 2 for r in statistics))
             for pair in pairs:
-                key = (pair["daily_customers"], pair["num_drivers"], pair["replication"])
-                baseline = indexed[(*key, "0.0")]
-                treatment = indexed[(*key, pair["p_integration"])]
+                baseline = indexed[(pair["replication"], pair["baseline_condition_id"])]
+                treatment = indexed[(pair["replication"], pair["condition_id"])]
                 self.assertEqual(baseline["scenario_sha256"], treatment["scenario_sha256"])
                 self.assertAlmostEqual(float(pair["delta_completion_rate"]),
                                        float(treatment["completion_rate"]) - float(baseline["completion_rate"]))
             self.assertEqual(sum(r["primary_comparison"] == "True" for r in pairs), 2)
+            self.assertEqual(indexed[("1", "food_0.75")]["food_preparation_multiplier"], "0.75")
+            self.assertEqual(indexed[("1", "baseline_food_0.75")]["p_integration"], "0.0")
+            effect = next(r for r in effects if r["condition_id"] == "food_0.75"
+                          and r["metric"] == "completion_rate")
+            changes = []
+            for replication in ("1", "2"):
+                reference = next(r for r in pairs if r["replication"] == replication
+                                 and r["condition_id"] == "p_0.44")
+                alternative = next(r for r in pairs if r["replication"] == replication
+                                   and r["condition_id"] == "food_0.75")
+                changes.append(float(alternative["delta_completion_rate"]) -
+                               float(reference["delta_completion_rate"]))
+            self.assertAlmostEqual(float(effect["mean_change_in_delta"]), sum(changes) / 2)
 
     def test_food_inputs_and_driver_order_are_shared_across_policies(self):
         scenario = build_experiment_scenario(42)
@@ -111,6 +129,45 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertIsNotNone(after.grocery)
         self.assertEqual(baseline._metadata()["experiment_scenario"]["sha256"], scenario.sha256)
         self.assertEqual(baseline._metadata()["schema_version"], 3)
+
+    def test_preparation_multipliers_and_nearest_store_rules(self):
+        scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
+        for rule in ("nearest_restaurant", "nearest_customer"):
+            config = SimulationConfig(1, seed=42, daily_customers=24, num_drivers=2,
+                                      food_preparation_multiplier=1.25,
+                                      grocery_preparation_multiplier=0.75, store_selection=rule)
+            model = IntegratedDeliveryModel(config, scenario=scenario)
+            model.run()
+            for index, order in enumerate(model.orders.values()):
+                drawn = scenario.orders[index]
+                self.assertEqual(order.food.preparation_duration, math.ceil(drawn.food_preparation * 1.25))
+                self.assertEqual(order.grocery.preparation_duration,
+                                 math.ceil(drawn.grocery_preparation * 0.75))
+                restaurant = model.merchants_by_id[order.food.merchant_id]
+                selected = model.merchants_by_id[order.grocery.merchant_id]
+                target = restaurant.pos if rule == "nearest_restaurant" else order.customer_pos
+                distance = lambda store: abs(store.pos[0] - target[0]) + abs(store.pos[1] - target[1])
+                self.assertEqual(distance(selected), min(map(distance, model.stores)))
+
+    def test_store_rule_uses_requested_target_and_stable_tie_break(self):
+        positions = [(1, 0), (0, 1), (48, 49)] + [(20, 20)] * 12
+        restaurant_pos, customer_pos = (0, 0), (49, 49)
+        for rule, expected_index in (("uniform", 1), ("nearest_restaurant", 0),
+                                     ("nearest_customer", 2)):
+            model = IntegratedDeliveryModel(SimulationConfig(1, store_selection=rule))
+            for store, position in zip(model.stores, positions):
+                model.grid.move_agent(store, position)
+            selected = model._select_store(1, restaurant_pos, customer_pos)
+            self.assertIs(selected, model.stores[expected_index])
+
+    def test_uniform_rule_uses_predrawn_store_index(self):
+        scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
+        model = IntegratedDeliveryModel(SimulationConfig(1, seed=42, daily_customers=24,
+                                                         num_drivers=2), scenario=scenario)
+        model.run()
+        for index, order in enumerate(model.orders.values()):
+            self.assertEqual(order.grocery.merchant_id,
+                             model.stores[scenario.orders[index].store_index].unique_id)
 
     def test_controller_exports_paired_differences_and_interval(self):
         with tempfile.TemporaryDirectory() as temporary:

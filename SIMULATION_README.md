@@ -18,10 +18,9 @@ python -B src/simulation_engine.py --p-integration 0.5
 python -B src/simulation_visualizer.py --p-integration 0.5
 ```
 
-`0.5` di atas hanya contoh input eksperimen. Secara bawaan `P_INTEGRATION = None`
-di `src/simulation_parameters.py`, sehingga `--p-integration` wajib diberikan.
-Jika `P_INTEGRATION` diisi angka 0 sampai 1, angka itu menjadi default CLI;
-argumen CLI tetap dapat menggantinya. Gunakan `0` untuk food-only atau `1` untuk seluruh order
+`0.5` di atas hanya contoh input eksperimen. Secara bawaan `P_INTEGRATION = 0.44`
+di `src/simulation_parameters.py`; argumen CLI dapat menggantinya. Jika nilainya
+diubah menjadi `None`, `--p-integration` menjadi wajib. Gunakan `0` untuk food-only atau `1` untuk seluruh order
 integrated. Setiap order tetap mengandung food, dan tidak ada demand grocery
 terpisah atau penggabungan dua order independen.
 
@@ -30,57 +29,61 @@ terpisah atau penggabungan dua order independen.
 Ubah nilai di `src/simulation_parameters.py` sebelum menjalankan simulasi.
 File tersebut memuat ukuran populasi dan grid, waktu, distribusi durasi dan
 nilai produk, tarif, pajak, biaya, emisi, serta default desain eksperimen.
-`P_INTEGRATION = None` mempertahankan input probabilitas wajib melalui CLI;
-misalnya ubah menjadi `P_INTEGRATION = 0.5` untuk memakai nilai default itu.
+`P_INTEGRATION = None` mewajibkan input probabilitas melalui CLI;
+nilai `0.44` saat ini menjadi default CLI.
 Controller eksperimen memerlukan nilai utama lebih besar dari nol karena
 membandingkannya dengan baseline `p=0`. Pola permintaan per jam tetap dibaca
 dari `DEFAULT_DEMAND_CSV`, sedangkan total order harian diatur oleh
 `DAILY_CUSTOMERS` atau `--daily-customers`. Restart proses Python setelah
 mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 
-### Paired experiments and factorial sensitivity
+### Paired experiments and integration sensitivity
 
-The controller `src/simulation_experiments.py` compares `p=0` with an empirical
-`p=p*` within each daily-food-demand and driver-count cell. Every probability
-in a cell uses the same exogenous scenario for that replication. Replace the
-illustrative probability `0.5` below with the empirical value:
+The controller `src/simulation_experiments.py` compares each integrated condition
+with `p=0` in the same seeded day. It varies one factor at a time while keeping
+daily food demand (300) and driver count (12) fixed:
 
 ```powershell
-python -B src/simulation_experiments.py --p-integrated 0.5 --replications 30 --sensitivity --summary-only
+python -B src/simulation_experiments.py --p-integrated 0.44 --replications 30 --sensitivity --summary-only
 ```
 
-`--sensitivity` evaluates the full Cartesian product of three grids:
+`--sensitivity` uses these exploratory levels:
 
 | Factor | Grid option | Default levels |
 | --- | --- | --- |
-| Integration probability | `--p-values` | `0,0.25,0.5,0.75,1` |
-| Daily food orders | `--demand-values` | `240,300,360` |
-| Drivers | `--driver-values` | `9,12,16` |
+| Integration probability | `--p-values` | `0.22,0.44,0.66` |
+| Food preparation duration | `--food-prep-multipliers` | `0.75,1,1.25` |
+| Grocery preparation duration | `--grocery-prep-multipliers` | `0.75,1,1.25` |
+| Grocery store selection | `--store-selection-values` | `uniform,nearest_restaurant,nearest_customer` |
 
-The reference cell is set by `--daily-customers` (300) and `--num-drivers` (12).
-Reference counts, `p=0` and `p=p*` are always included; duplicates are removed.
-Without `--sensitivity`, only the two probabilities at the reference cell run.
-The demand and driver grids are exploratory defaults, not calibrated ranges.
-At `p*=0.5`, the default sensitivity design has 45 conditions and 1350 model
-runs for 30 replications. To retain probability-only sensitivity, add
-`--demand-values 300 --driver-values 5` at the default reference cell.
+The reference `p=0.44`, multiplier 1, and uniform store selection are always
+included. `p=0` is a control, not an integration level. Preparation multipliers
+scale each pre-drawn duration and round up to a whole minute. Nearest store uses
+Manhattan distance; ties choose the first store. Food preparation affects the
+food-only control too, so each food multiplier has its own matching `p=0` run.
+The design contains 9 integrated and 3 control conditions per replication:
+360 model runs for 30 replications. Without `--sensitivity`, only reference
+integration and its control run. The ±25% duration levels are exploratory, not
+calibrated estimates.
 
 `--demand-csv` supplies normalized hourly shares; multiplying every CSV weight
 does not change the daily total. Use the count arguments for total demand.
-All probabilities within a cell share food arrivals, order attributes, initial
-positions and driver activation permutations. Separate position streams keep
-merchant locations fixed when fleet size changes. Cells sharing a replication
-seed are dependent day-block observations; they are not additional independent
-replications. The `factorial-v1` generator changes scenario hashes relative to
-the previous paired generator. Potential grocery is instantiated only for
-integrated orders, following Store → Restaurant → Customer.
+All conditions within a replication share food arrivals, order attributes,
+initial positions and driver activation permutations. Conditions with the same
+seed are dependent day-block observations, not additional independent
+replications. Potential grocery is instantiated only for integrated orders,
+following Store → Restaurant → Customer.
 
-Outputs under `output/experiments` include scenarios labelled by demand, drivers
-and replication; `run_summaries.csv`, `paired_differences.csv`,
-`paired_statistics.csv`, and `manifest.json`. Each contrast subtracts `p=0`
-at the same demand, fleet size and replication. Pointwise 95% bootstrap
-intervals resample whole day pairs separately for each cell. The new columns
-identify both factors, the reference cell and the primary comparison.
+Outputs under `output/experiments` include one scenario per replication;
+`run_summaries.csv`, `paired_differences.csv`,
+`paired_statistics.csv`, `sensitivity_effects.csv`, and `manifest.json`. Each contrast subtracts `p=0`
+at the same replication and food preparation multiplier. Pointwise 95% bootstrap
+intervals resample whole day pairs separately for each condition. Columns include
+`condition_id`, `factor`, all four factor levels, and `baseline_condition_id`.
+`sensitivity_effects.csv` subtracts the reference condition's paired delta from
+each alternative condition's paired delta within the same replication. This is
+the direct sensitivity effect; for food preparation it accounts for the change
+in the food-only baseline as well. It is written when sensitivity alternatives exist.
 Additional metrics include cancellation rate, unfinished-order rate, driver
 utilization and daily profit per driver. Read conditional time means with
 completion rate and observation counts.

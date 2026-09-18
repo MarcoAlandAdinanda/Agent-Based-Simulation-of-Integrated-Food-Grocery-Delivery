@@ -150,7 +150,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(order.time_metrics()["completion_total_ticks"], 6)
         self.assertNotIn(order.customer_id, model.customers)
         self.assertNotIn(order.order_id, model.active_orders)
-        self.assertEqual(len(model.agents), 55)
+        self.assertEqual(len(model.agents), len(model.drivers) + len(model.restaurants) + len(model.stores))
         self.assertTrue(order.settled)
 
     def test_preparation_zero_one_and_parallel_records(self):
@@ -659,7 +659,10 @@ class FullRunAndExportTests(unittest.TestCase):
             self.assertTrue(summary["finished"])
             self.assertEqual(sum(Decimal(o["driver_revenue"]) for o in orders), Decimal(summary["driver_revenue"]))
             self.assertEqual(metadata["config"], {"p_integration": 0.5, "seed": 42,
-                                                   "daily_customers": 300, "num_drivers": 5})
+                                                   "daily_customers": 300, "num_drivers": self.model.config.num_drivers,
+                                                   "food_preparation_multiplier": 1.0,
+                                                   "grocery_preparation_multiplier": 1.0,
+                                                   "store_selection": "uniform"})
             self.assertEqual(len(metadata["demand_input"]["sha256"]), 64)
             self.assertEqual(metadata["policies"]["replications"], 1)
             with self.assertRaises(FileExistsError):
