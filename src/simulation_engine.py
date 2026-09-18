@@ -627,6 +627,10 @@ class IntegratedDeliveryModel(mesa.Model):
     def _normal_nonnegative_integer(self, mean: float, std: float) -> int:
         return math.ceil(max(0, self.rng.normal(mean, std)))
 
+    def _food_preparation_duration(self) -> int:
+        """Draw a whole-minute food-ready offset from the fitted Meituan proxy."""
+        return self._normal_nonnegative_integer(*FOOD_PREPARATION)
+
     def _create_order(self) -> Order:
         """PDF §1.5,1.10,1.15: one customer, one order, independently drawn components."""
         customer = Customer(self)
@@ -637,7 +641,7 @@ class IntegratedDeliveryModel(mesa.Model):
             integrated = bool(self.rng.binomial(1, self.config.p_integration))
             restaurant = self.restaurants[int(self.rng.integers(len(self.restaurants)))]
             store = self.stores[int(self.rng.integers(len(self.stores)))] if integrated else None
-            food_preparation = self._normal_nonnegative_integer(*FOOD_PREPARATION)
+            food_preparation = self._food_preparation_duration()
             food_item_value = self._normal_nonnegative_integer(*FOOD_ITEM_VALUE)
         else:
             integrated = exogenous.integration_uniform < self.config.p_integration
@@ -915,6 +919,10 @@ class IntegratedDeliveryModel(mesa.Model):
                                ).hexdigest()},
             "distribution_parameters": {
                 "food_preparation_mean_std": FOOD_PREPARATION,
+                "food_preparation_model": "Normal; clamp below zero; ceil to whole-minute ticks",
+                "food_preparation_source": ("Meituan positive estimated-ready offset "
+                                            "(estimate_meal_prepare_time - order_push_time) / 60; "
+                                            "proxy, not observed cooking duration"),
                 "food_item_value_mean_std": FOOD_ITEM_VALUE,
                 "grocery_preparation_mean_std": GROCERY_PREPARATION,
                 "grocery_item_value_mean_std": GROCERY_ITEM_VALUE,

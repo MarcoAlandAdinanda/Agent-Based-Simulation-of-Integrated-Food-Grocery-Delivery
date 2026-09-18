@@ -17,6 +17,10 @@ from src.simulation_engine import (
     MerchantState, OrderStatus, OrderType, SimulationConfig, build_demand_schedule,
     manhattan, load_hourly_weights, merchant_revenue, SPECIFICATION_PDF,
 )
+from src.simulation_parameters import (
+    FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION, GROCERY_ITEM_VALUE,
+    TIMEOUT,
+)
 
 
 def fixture_model(probability=0):
@@ -96,7 +100,7 @@ class DemandTests(unittest.TestCase):
     def test_baseline_populations_and_no_order_agents(self):
         model = fixture_model(1)
         self.assertEqual((model.grid.width, model.grid.height, model.grid.torus), (50, 50, False))
-        self.assertEqual((len(model.drivers), len(model.restaurants), len(model.stores)), (5, 35, 15))
+        self.assertEqual((len(model.drivers), len(model.restaurants), len(model.stores)), (12, 50, 15))
         initial = len(model.agents)
         order = fixture_order(model)
         self.assertEqual(len(model.agents), initial + 1)
@@ -109,7 +113,8 @@ class DemandTests(unittest.TestCase):
         with patch.object(model, "_normal_nonnegative_integer", side_effect=[15, 30000, 20, 50000]) as draw:
             order = fixture_order(model)
         self.assertEqual([c.args for c in draw.call_args_list],
-                         [(15, 3), (30000, 10000), (20, 10), (50000, 20000)])
+                         [FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
+                          GROCERY_ITEM_VALUE])
         self.assertEqual([c.item_value for c in order.components], [30000, 50000])
         model.rng = Mock(normal=Mock(side_effect=[-2.5, 0, 1.01]))
         self.assertEqual([model._normal_nonnegative_integer(0, 1) for _ in range(3)], [0, 0, 2])
@@ -168,15 +173,15 @@ class LifecycleTests(unittest.TestCase):
     def test_timeout_precedes_matching_at_exact_threshold(self):
         model = fixture_model()
         order = fixture_order(model, duration=100)
-        model.tick_counter = 59
+        model.tick_counter = TIMEOUT - 1
         customer = model.customers[order.customer_id]
         customer.step()
         self.assertEqual(order.status, OrderStatus.AVAILABLE)
-        model.tick_counter = 60
+        model.tick_counter = TIMEOUT
         model.step()
         self.assertEqual(order.status, OrderStatus.CANCELLED)
         self.assertIsNone(order.assigned_driver_id)
-        self.assertEqual(order.cancelled_tick, 60)
+        self.assertEqual(order.cancelled_tick, TIMEOUT)
         self.assertEqual(order.food.cancellation_event, "PREPARATION_STOPPED")
         merchant = model.merchants_by_id[order.food.merchant_id]
         self.assertEqual(merchant.cancellation_kpis, {
@@ -199,8 +204,8 @@ class LifecycleTests(unittest.TestCase):
 
     def test_customer_cancellation_wins_over_becoming_ready_same_tick(self):
         model = fixture_model()
-        order = fixture_order(model, duration=60)
-        model.tick_counter = 60
+        order = fixture_order(model, duration=TIMEOUT)
+        model.tick_counter = TIMEOUT
         model.step()
         self.assertEqual(order.food.cancellation_event, "PREPARATION_STOPPED")
         self.assertIsNone(order.food.ready_tick)
@@ -608,13 +613,13 @@ class FullRunAndExportTests(unittest.TestCase):
         self.assertEqual(summary["merchant_revenue"], sum(c.settled_revenue for o in model.orders.values() for c in o.components))
         self.assertEqual(summary["settled_customer_payment"], summary["driver_revenue"] + summary["merchant_revenue"] + summary["platform_revenue"])
         self.assertEqual(summary["driver_profit"], summary["driver_revenue"] - summary["driver_operating_cost"])
-        self.assertEqual((len(model.restaurants), len(model.stores)), (35, 15))
+        self.assertEqual((len(model.restaurants), len(model.stores)), (50, 15))
         self.assertTrue(all(m.pos is not None for m in model.merchants_by_id.values()))
         self.assertTrue(0 <= summary["driver_utilization"] <= 1)
         for order in model.orders.values():
             self.assertEqual(order.settled, order.status == OrderStatus.COMPLETED)
             if order.status == OrderStatus.CANCELLED:
-                self.assertEqual(order.cancelled_tick - order.created_tick, 60)
+                self.assertEqual(order.cancelled_tick - order.created_tick, TIMEOUT)
                 self.assertIsNone(order.assigned_tick)
             if order.grocery is not None and order.food.handed_over_tick is not None:
                 self.assertLess(order.grocery.handed_over_tick, order.food.handed_over_tick)

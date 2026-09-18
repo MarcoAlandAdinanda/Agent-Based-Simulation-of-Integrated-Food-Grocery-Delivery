@@ -55,9 +55,9 @@ python -B src/simulation_experiments.py --p-integrated 0.5 --replications 30 --s
 | --- | --- | --- |
 | Integration probability | `--p-values` | `0,0.25,0.5,0.75,1` |
 | Daily food orders | `--demand-values` | `240,300,360` |
-| Drivers | `--driver-values` | `4,5,6` |
+| Drivers | `--driver-values` | `9,12,16` |
 
-The reference cell is set by `--daily-customers` (300) and `--num-drivers` (5).
+The reference cell is set by `--daily-customers` (300) and `--num-drivers` (12).
 Reference counts, `p=0` and `p=p*` are always included; duplicates are removed.
 Without `--sensitivity`, only the two probabilities at the reference cell run.
 The demand and driver grids are exploratory defaults, not calibrated ranges.
@@ -97,8 +97,8 @@ Kolom yang digunakan adalah `hour` dan `avg_demand`; bobot dirata-ratakan per ja
 melintasi seluruh baris hari, kemudian dinormalisasi. CSV default berisi tujuh hari.
 
 The engine and visualizer accept `--daily-customers` (default 300) and
-`--num-drivers` (default 5), both positive integers. Grid size 50x50, 35
-Restaurants, 15 Stores, 60-minute timeout and 1440-tick horizon remain fixed.
+`--num-drivers` (default 12), both positive integers. Grid size 50x50, 50
+Restaurants, 15 Stores, 23-minute timeout and 1440-tick horizon remain fixed.
 Use the experiment controller for batch runs.
 
 ## Jarak dan gerak empat arah
@@ -210,7 +210,7 @@ menggunakan seluruh event yang sudah terjadi sampai waktu tersebut.
 Pembatalan customer mendahului pembaruan merchant: jika pembatalan bertepatan
 dengan tick persiapan selesai dan komponen masih PREPARING, komponen dihitung.
 Rata-rata persiapan baseline adalah 15 menit untuk food dan 20 menit untuk
-grocery, sedangkan timeout 60 menit. KPI ini dapat bernilai nol walaupun ada
+grocery, sedangkan timeout 23 menit. KPI ini dapat bernilai nol walaupun ada
 pembatalan READY.
 
 Ini adalah pencatatan nilai produk yang dibatalkan sebagai KPI agen; tidak ada

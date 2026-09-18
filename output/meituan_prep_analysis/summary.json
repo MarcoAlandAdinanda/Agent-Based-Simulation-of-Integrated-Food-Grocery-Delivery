@@ -1,0 +1,101 @@
+{
+  "source": "dataset\\Meituan Dataset\\all_waybill_info_meituan_0322.csv\\all_waybill_info_meituan_0322.csv",
+  "definition": "(estimate_meal_prepare_time - order_push_time) / 60; estimated ready offset, not actual cooking time",
+  "time_unit": "minutes",
+  "counts": {
+    "source_waybills": 654343,
+    "accepted_orders": 568546,
+    "missing_ready_time": 9874,
+    "negative_prebook": 1844,
+    "nonmissing": 558672,
+    "negative": 25726,
+    "zero": 61575,
+    "positive": 471371
+  },
+  "all_nonmissing": {
+    "n": 558672,
+    "mean_minutes": 10.71195325700948,
+    "std_minutes": 8.737777186589508,
+    "quantiles_minutes": {
+      "min": -1303.2333333333333,
+      "p01": -1.1,
+      "p05": 0.0,
+      "p25": 8.533333333333333,
+      "median": 12.0,
+      "p75": 14.983333333333333,
+      "p95": 19.0,
+      "p99": 23.0,
+      "max": 45.0
+    }
+  },
+  "positive_only": {
+    "n": 471371,
+    "mean_minutes": 12.899325690379763,
+    "std_minutes": 4.003999181288329,
+    "quantiles_minutes": {
+      "min": 0.016666666666666666,
+      "p01": 3.9833333333333334,
+      "p05": 6.883333333333334,
+      "p25": 10.0,
+      "median": 12.983333333333333,
+      "p75": 15.0,
+      "p95": 19.983333333333334,
+      "p99": 24.0,
+      "max": 45.0
+    }
+  },
+  "normality_jarque_bera": {
+    "all_nonmissing": {
+      "statistic": 203391901581.13513,
+      "pvalue": 0.0,
+      "skewness": -35.214544996092656,
+      "kurtosis": 2958.0898329557253
+    },
+    "positive_only": {
+      "statistic": 79972.0625746018,
+      "pvalue": 0.0,
+      "skewness": 0.4700387069196923,
+      "kurtosis": 4.785513011213902
+    }
+  },
+  "fit_method": "80/20 seeded holdout; parameters fitted to positive training offsets; ranked by test mean negative log likelihood; KS evaluated on held-out observations",
+  "candidate_fits": [
+    {
+      "distribution": "Normal",
+      "parameters": [
+        12.902867262801337,
+        4.008371882051349
+      ],
+      "test_mean_negative_log_likelihood": 2.801868898609509,
+      "test_ks_statistic": 0.084691412817257
+    },
+    {
+      "distribution": "Weibull",
+      "parameters": [
+        3.3524614496852987,
+        14.302476060869948
+      ],
+      "test_mean_negative_log_likelihood": 2.8212878915738364,
+      "test_ks_statistic": 0.09056833426449468
+    },
+    {
+      "distribution": "Gamma",
+      "parameters": [
+        8.955494718483859,
+        1.4407766034600216
+      ],
+      "test_mean_negative_log_likelihood": 2.8365428140821978,
+      "test_ks_statistic": 0.09827436115064564
+    },
+    {
+      "distribution": "Lognormal",
+      "parameters": [
+        2.5005801407733816,
+        0.3715191219903914
+      ],
+      "test_mean_negative_log_likelihood": 2.921969483204016,
+      "test_ks_statistic": 0.1268508713395744
+    }
+  ],
+  "caveat": "Continuous families are approximations to rounded/spiked intervals; the zero and negative masses are excluded from fitting."
+}

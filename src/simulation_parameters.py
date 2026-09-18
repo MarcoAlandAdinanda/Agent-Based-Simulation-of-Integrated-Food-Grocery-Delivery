@@ -14,21 +14,30 @@ DEFAULT_DEMAND_CSV = ROOT / "dataset" / "food_hourly_demand_profile.csv"
 # Environment, population, and time (one tick is one minute).
 GRID_WIDTH = 50
 GRID_HEIGHT = 50
-NUM_DRIVERS = 5
-NUM_RESTAURANTS = 35
-NUM_STORES = 15
+# Reference scenario: 300 daily food orders; fleet and restaurant counts are
+# provisional ratios scaled from Meituan order, courier, and merchant records.
 DAILY_CUSTOMERS = 300
+NUM_DRIVERS = 12
+NUM_RESTAURANTS = 50
+# No grocery-store count is available from the food-delivery records.
+NUM_STORES = 15
 HORIZON = 1440
-TIMEOUT = 60
+TIMEOUT = 23
 DEFAULT_SEED = 42
-P_INTEGRATION: float | None = None
+P_INTEGRATION: float | None = 0.44
 
-# Normal(mean, standard deviation) draws. Negative draws are clamped to zero,
-# then rounded up to an integer by the engine.
-FOOD_PREPARATION = (15, 3)
-FOOD_ITEM_VALUE = (30000, 10000)
-GROCERY_PREPARATION = (20, 10)
-GROCERY_ITEM_VALUE = (50000, 20000)
+# Food: Normal(mean, standard deviation) fitted to positive values of
+# (estimate_meal_prepare_time - order_push_time) / 60 in the Meituan dataset.
+# This is an estimated meal-ready offset, used as a proxy for preparation time,
+# not an observed cooking duration. The engine clamps negatives to zero and
+# rounds up to whole-minute ticks. Fit: output/meituan_prep_analysis/summary.json.
+FOOD_PREPARATION = (12.902867262801337, 4.008371882051349)
+
+# Other Normal(mean, standard deviation) draws retain their prior assumptions.
+# Negative draws are clamped to zero and rounded up by the engine.
+FOOD_ITEM_VALUE = (33760, 4418)
+GROCERY_PREPARATION = (31, 19)
+GROCERY_ITEM_VALUE = (42491, 29634)
 
 # Distance, operating cost, emissions, and billing.
 KM_PER_STEP = Decimal("0.5")
@@ -48,7 +57,7 @@ MERCHANT_DEDUCTION_DISCOUNT = Decimal("0.02")
 DEFAULT_REPLICATIONS = 30
 DEFAULT_PROBABILITY_VALUES = "0,0.25,0.5,0.75,1"
 DEFAULT_DEMAND_VALUES = "240,300,360"
-DEFAULT_DRIVER_VALUES = "4,5,6"
+DEFAULT_DRIVER_VALUES = "9,12,16"
 BOOTSTRAP_RESAMPLES = 10000
 BOOTSTRAP_QUANTILES = (0.025, 0.975)
 BOOTSTRAP_SEED_BASE = 9_170_000
