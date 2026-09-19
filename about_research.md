@@ -1,0 +1,127 @@
+# Rumusan Penelitian
+
+## Latar Belakang dan Tujuan
+
+Penelitian ini bertujuan mengevaluasi apakah penambahan layanan grocery ke dalam operasi *food delivery* yang sudah berjalan dapat meningkatkan produktivitas operasional, serta mengidentifikasi trade-off yang ditimbulkannya terhadap emisi karbon dan tingkat layanan (*service level*).
+
+Integrasi yang dimaksud adalah pemenuhan kebutuhan food dan grocery melalui satu rangkaian layanan terintegrasi. Kondisi pembanding atau baseline penelitian adalah sistem *food-only*, yaitu kondisi awal sebelum layanan grocery ditambahkan. Penelitian ini tidak membandingkan sistem terintegrasi dengan dua layanan food dan grocery yang dioperasikan secara terpisah.
+
+## Research Question Utama
+
+> **RQ Utama:** Apakah penambahan layanan grocery ke dalam operasi *food delivery* melalui mekanisme integrasi dapat meningkatkan produktivitas operasional dibandingkan baseline *food-only*, dan bagaimana trade-off peningkatan tersebut terhadap emisi karbon dan *service level*?
+
+## Sub-Research Questions
+
+### Sub-RQ 1 — Kinerja Operasional
+
+> **Sub-RQ 1:** Seberapa besar penambahan layanan grocery melalui mekanisme integrasi meningkatkan produktivitas operasional sistem dibandingkan baseline *food-only*?
+
+Aspek yang dapat digunakan untuk menilai kinerja operasional meliputi:
+
+- utilisasi Driver;
+- produktivitas Driver;
+- jumlah order atau komponen layanan yang diselesaikan;
+- waktu penyelesaian order;
+- waktu tunggu pada proses pickup;
+- jarak tempuh per unit layanan yang diselesaikan;
+- biaya operasional per unit layanan; dan
+- profit Driver per hari atau per unit layanan.
+
+KPI produktivitas utama yang disepakati adalah jumlah unit layanan selesai per Driver-jam:
+
+\[
+P = \frac{N_F + N_G}{M \times T}
+\]
+
+dengan \(N_F\) sebagai jumlah layanan food selesai, \(N_G\) sebagai jumlah layanan grocery selesai, \(M\) sebagai jumlah Driver, dan \(T\) sebagai durasi operasi dalam jam. Satu food dan satu grocery masing-masing dihitung sebagai satu unit layanan yang setara tanpa pembobotan. Dalam model, satu order food-only yang berstatus `COMPLETED` menghasilkan satu unit, sedangkan satu order integrated yang berstatus `COMPLETED` menghasilkan dua unit. Status `HANDED_OVER` tidak dihitung sebagai layanan selesai.
+
+Perubahan produktivitas dilaporkan sebagai selisih absolut dan relatif terhadap baseline food-only:
+
+\[
+\Delta P = P_{integrated} - P_{food-only}
+\]
+
+\[
+\Delta P_{\%} = \frac{P_{integrated} - P_{food-only}}{P_{food-only}} \times 100\%
+\]
+
+Utilisasi Driver tidak digunakan sebagai satu-satunya indikator karena utilisasi yang lebih tinggi juga dapat disebabkan oleh bertambahnya beban perjalanan atau waktu tunggu. KPI pendukung mencakup unit layanan selesai per busy Driver-hour dan per kilometer.
+
+### Sub-RQ 2 — Emisi Karbon
+
+> **Sub-RQ 2:** Bagaimana perubahan total emisi dan intensitas emisi ketika layanan grocery ditambahkan ke operasi *food delivery* melalui mekanisme integrasi dibandingkan baseline *food-only*?
+
+Pengukuran emisi perlu menggunakan denominator yang memungkinkan perbandingan secara adil. Kandidat ukuran meliputi:
+
+- total emisi sistem;
+- emisi per order yang diselesaikan;
+- emisi per komponen food atau grocery yang diselesaikan;
+- emisi per kebutuhan food–grocery yang dipenuhi; dan
+- tambahan emisi untuk setiap tambahan komponen grocery yang berhasil dilayani.
+
+KPI emisi utama yang disepakati adalah emission intensity:
+
+\[
+EI = \frac{E}{N_F + N_G}
+\]
+
+dengan \(E\) sebagai total unit emisi, sedangkan \(N_F+N_G\) adalah completed service units. Perubahan absolut dan relatif terhadap baseline adalah:
+
+\[
+\Delta EI = EI_{integrated} - EI_{food-only}
+\]
+
+\[
+\Delta EI_{\%} = \frac{EI_{integrated}-EI_{food-only}}{EI_{food-only}}\times100\%
+\]
+
+KPI tambahan pertama adalah total emission \(E\), termasuk perubahan absolut \(\Delta E=E_{integrated}-E_{food-only}\) dan persentasenya. KPI tambahan kedua adalah marginal emission:
+
+\[
+ME_G = \frac{E_{integrated}-E_{food-only}}{N_{G,integrated}}
+\]
+
+untuk tambahan emisi per completed grocery, serta:
+
+\[
+ME_S = \frac{E_{integrated}-E_{food-only}}{(N_{F,integrated}+N_{G,integrated})-N_{F,food-only}}
+\]
+
+untuk tambahan emisi per tambahan output layanan bersih. \(ME_S\) hanya diinterpretasikan ketika tambahan output layanan bersih bernilai positif. Persentase perubahan output juga dibandingkan dengan persentase perubahan emisi; emission intensity membaik ketika output meningkat lebih cepat daripada emisi.
+
+Karena baseline hanya melayani food, total emisi pada kondisi integrated dapat meningkat akibat bertambahnya output layanan. Oleh sebab itu, klaim lingkungan membedakan perubahan total emisi dari perubahan intensitas emisi. Penurunan intensitas emisi menunjukkan pemanfaatan operasi yang lebih efisien, tetapi tidak selalu berarti total emisi absolut menurun. Nilai 60 per langkah pada model masih merupakan unit emisi model dan belum boleh disebut kg CO2e sebelum faktor emisinya dikalibrasi.
+
+### Sub-RQ 3 — Service Level
+
+> **Sub-RQ 3:** Apakah peningkatan produktivitas melalui integrasi dapat dicapai tanpa menurunkan *service level* layanan food melampaui batas yang dapat diterima dibandingkan baseline *food-only*?
+
+Aspek *service level* yang dapat dievaluasi meliputi:
+
+- completion rate;
+- cancellation rate;
+- unfinished-order rate pada akhir horizon simulasi;
+- rata-rata atau median waktu penyelesaian;
+- persentil waktu penyelesaian, misalnya P90 atau P95; dan
+- persentase order yang diselesaikan dalam target waktu tertentu.
+
+Evaluasi Sub-RQ 3 diarahkan pada pendekatan *non-inferiority*, bukan hanya pada tidak ditemukannya perbedaan yang signifikan secara statistik. Integrasi dinilai tidak menurunkan *service level* apabila penurunannya tidak melebihi batas toleransi praktis yang ditentukan sebelumnya. Nilai batas toleransi tersebut masih perlu ditetapkan berdasarkan literatur, standar layanan, data empiris, atau argumentasi penelitian.
+
+## Kriteria Umum Keberhasilan Integrasi
+
+Secara konseptual, integrasi dinilai memberikan manfaat apabila menghasilkan trade-off yang dapat diterima berdasarkan ketiga kondisi berikut:
+
+1. produktivitas operasional meningkat karena sistem dapat memenuhi tambahan kebutuhan grocery;
+2. pertambahan total emisi terkendali dan/atau intensitas emisi per unit layanan menurun; dan
+3. penurunan *service level* layanan food, jika ada, tidak melampaui batas toleransi yang telah ditentukan.
+
+Ketiga dimensi perlu dinilai secara bersama-sama. Peningkatan satu KPI saja belum cukup untuk menyimpulkan bahwa integrasi memberikan perbaikan sistem secara keseluruhan.
+
+## Keputusan Penelitian yang Masih Terbuka
+
+Beberapa hal berikut perlu dibahas sebelum hipotesis dan desain eksperimen difinalisasi:
+
+1. KPI utama dan KPI pendukung untuk Sub-RQ *service level*;
+2. aspek *service level* food yang harus dipertahankan dan batas toleransi *non-inferiority*-nya;
+3. definisi trade-off emisi yang bermakna secara praktis;
+4. kalibrasi faktor emisi ke satuan fisik CO2e; dan
+5. dasar empiris atau literatur untuk nilai parameter dan batas keputusan.

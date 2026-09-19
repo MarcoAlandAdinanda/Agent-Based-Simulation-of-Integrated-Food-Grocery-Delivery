@@ -22,6 +22,7 @@ NUM_RESTAURANTS = 50
 # No grocery-store count is available from the food-delivery records.
 NUM_STORES = 15
 HORIZON = 1440
+TICKS_PER_HOUR = 60
 TIMEOUT = 23
 DEFAULT_SEED = 42
 P_INTEGRATION: float | None = 0.44

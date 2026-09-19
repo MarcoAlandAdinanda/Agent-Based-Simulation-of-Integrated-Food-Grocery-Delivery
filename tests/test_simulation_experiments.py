@@ -128,7 +128,7 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertIsNone(before.grocery)
             self.assertIsNotNone(after.grocery)
         self.assertEqual(baseline._metadata()["experiment_scenario"]["sha256"], scenario.sha256)
-        self.assertEqual(baseline._metadata()["schema_version"], 5)
+        self.assertEqual(baseline._metadata()["schema_version"], 7)
 
     def test_preparation_multipliers_and_nearest_store_rules(self):
         scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
@@ -180,6 +180,8 @@ class SharedScenarioTests(unittest.TestCase):
                 pairs = list(csv.DictReader(handle))
             with (output_dir / "paired_statistics.csv").open(newline="", encoding="utf-8") as handle:
                 statistics = list(csv.DictReader(handle))
+            with (output_dir / "emission_statistics.csv").open(newline="", encoding="utf-8") as handle:
+                emission_statistics = list(csv.DictReader(handle))
             manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(len(runs), 4)
             self.assertEqual(len(pairs), 2)
@@ -187,6 +189,30 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertTrue(all(row["generated_orders"] == "300" for row in runs))
             self.assertTrue(all(row["integrated_orders"] == "0" for row in runs
                                 if row["p_integration"] == "0.0"))
+            self.assertTrue(all(int(row["completed_service_units"]) ==
+                                int(row["completed_food_service_units"]) +
+                                int(row["completed_grocery_service_units"])
+                                for row in runs))
+            self.assertTrue(any(row["metric"] == "service_units_per_driver_hour" and
+                                row["primary_metric"] == "True" for row in statistics))
+            self.assertTrue(any(row["metric"] == "emission_intensity_per_service_unit" and
+                                row["primary_metric"] == "True" for row in statistics))
+            self.assertEqual({row["metric"] for row in emission_statistics}, {
+                "marginal_emission_per_completed_grocery",
+                "marginal_emission_per_additional_service_unit",
+                "service_output_change_pct", "total_emission_change_pct",
+                "emission_output_elasticity",
+            })
+            for pair in pairs:
+                delta_emission = (float(pair["integrated_total_emission_units"]) -
+                                  float(pair["baseline_total_emission_units"]))
+                completed_grocery = next(
+                    int(row["completed_grocery_service_units"]) for row in runs
+                    if row["replication"] == pair["replication"] and
+                    row["condition_id"] == pair["condition_id"]
+                )
+                self.assertAlmostEqual(float(pair["marginal_emission_per_completed_grocery"]),
+                                       delta_emission / completed_grocery)
             self.assertTrue(all(abs(float(row["delta_completion_rate"]) -
                                     (float(row["integrated_completion_rate"]) -
                                      float(row["baseline_completion_rate"]))) < 1e-12

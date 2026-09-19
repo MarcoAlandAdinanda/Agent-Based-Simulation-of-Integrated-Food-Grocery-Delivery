@@ -38,15 +38,22 @@ else:
 
 
 METRICS = (
+    "service_units_per_driver_hour", "service_units_per_busy_driver_hour", "service_units_per_km",
     "completion_rate", "mean_completion_ticks", "mean_food_pickup_wait_ticks",
     "platform_revenue_per_order", "driver_revenue_per_order",
     "merchant_revenue_per_order", "driver_profit_per_order",
+    "emission_intensity_per_service_unit", "total_emission_units",
     "emission_units_per_order", "emission_units_per_completed_order",
     "cancellation_rate", "active_rate", "driver_utilization", "driver_profit_per_driver",
 )
 PRIMARY_METRICS = (
-    "completion_rate", "mean_completion_ticks", "mean_food_pickup_wait_ticks",
-    "platform_revenue_per_order", "emission_units_per_order",
+    "service_units_per_driver_hour", "completion_rate", "mean_completion_ticks", "mean_food_pickup_wait_ticks",
+    "platform_revenue_per_order", "emission_intensity_per_service_unit",
+)
+EMISSION_PAIR_METRICS = (
+    "marginal_emission_per_completed_grocery",
+    "marginal_emission_per_additional_service_unit",
+    "service_output_change_pct", "total_emission_change_pct", "emission_output_elasticity",
 )
 
 
@@ -56,6 +63,9 @@ def _metric_values(summary: dict, num_drivers: int) -> dict[str, float | None]:
     if generated <= 0:
         raise ValueError("A complete experiment run must generate orders.")
     return {
+        "service_units_per_driver_hour": summary["service_units_per_driver_hour"],
+        "service_units_per_busy_driver_hour": summary["service_units_per_busy_driver_hour"],
+        "service_units_per_km": summary["service_units_per_km"],
         "completion_rate": completed / generated,
         "mean_completion_ticks": summary["mean_completion_total_ticks"],
         "mean_food_pickup_wait_ticks": summary["mean_food_pickup_wait_ticks"],
@@ -63,6 +73,8 @@ def _metric_values(summary: dict, num_drivers: int) -> dict[str, float | None]:
         "driver_revenue_per_order": float(Decimal(summary["driver_revenue"]) / generated),
         "merchant_revenue_per_order": float(Decimal(summary["merchant_revenue"]) / generated),
         "driver_profit_per_order": float(Decimal(summary["driver_profit"]) / generated),
+        "emission_intensity_per_service_unit": summary["emission_intensity_per_service_unit"],
+        "total_emission_units": summary["emission_units"],
         "emission_units_per_order": summary["emission_units"] / generated,
         "emission_units_per_completed_order": (summary["emission_units"] / completed
                                                 if completed else None),
@@ -230,6 +242,9 @@ def run_experiment(args: argparse.Namespace) -> Path:
                    "generated_orders": summary["generated_orders"],
                    "integrated_orders": summary["integrated_orders"],
                    "completed_orders": summary["completed_orders"],
+                   "completed_food_service_units": summary["completed_food_service_units"],
+                   "completed_grocery_service_units": summary["completed_grocery_service_units"],
+                   "completed_service_units": summary["completed_service_units"],
                    "cancelled_orders": summary["cancelled_orders"],
                    "active_orders": summary["active_orders"], **metrics}
             row["observed_completion_ticks_count"] = summary["observed_completion_total_ticks_count"]
@@ -254,6 +269,26 @@ def run_experiment(args: argparse.Namespace) -> Path:
                 pair_row[f"integrated_{metric}"] = after
                 pair_row[f"delta_{metric}"] = (after - before
                                                 if before is not None and after is not None else None)
+            delta_emission = treatment["total_emission_units"] - baseline["total_emission_units"]
+            completed_grocery = treatment["completed_grocery_service_units"]
+            additional_service_units = (treatment["completed_service_units"] -
+                                        baseline["completed_service_units"])
+            service_change_pct = (additional_service_units / baseline["completed_service_units"] * 100
+                                  if baseline["completed_service_units"] else None)
+            emission_change_pct = (delta_emission / baseline["total_emission_units"] * 100
+                                   if baseline["total_emission_units"] else None)
+            pair_row.update({
+                "additional_service_units": additional_service_units,
+                "marginal_emission_per_completed_grocery": (
+                    delta_emission / completed_grocery if completed_grocery else None),
+                "marginal_emission_per_additional_service_unit": (
+                    delta_emission / additional_service_units if additional_service_units > 0 else None),
+                "service_output_change_pct": service_change_pct,
+                "total_emission_change_pct": emission_change_pct,
+                "emission_output_elasticity": (
+                    emission_change_pct / service_change_pct
+                    if emission_change_pct is not None and service_change_pct not in (None, 0) else None),
+            })
             pair_rows.append(pair_row)
         print(f"Replication {replication}/{args.replications}: seed {seed}, "
               f"p=0 completed {by_condition['baseline']['completed_orders']}, "
@@ -284,6 +319,25 @@ def run_experiment(args: argparse.Namespace) -> Path:
             })
     _write_csv(output_dir / "paired_statistics.csv", statistical_rows, list(statistical_rows[0]))
 
+    emission_statistical_rows = []
+    for condition in conditions:
+        if condition["p_integration"] == 0:
+            continue
+        condition_pairs = [row for row in pair_rows if row["condition_id"] == condition["condition_id"]]
+        for metric_index, metric in enumerate(EMISSION_PAIR_METRICS):
+            values = [row[metric] for row in condition_pairs if row[metric] is not None]
+            lower, upper = _bootstrap_interval(values, BOOTSTRAP_SEED_BASE + 200_000 + metric_index +
+                                               sum(ord(ch) for ch in condition["condition_id"]))
+            emission_statistical_rows.append({
+                "daily_customers": args.daily_customers, "num_drivers": args.num_drivers,
+                **condition, "primary_comparison": condition["condition_id"] == f"p_{args.p_integrated:g}",
+                "metric": metric, "observed_pairs": len(values),
+                "mean_value": float(np.mean(values)) if values else None,
+                "ci95_lower": lower, "ci95_upper": upper,
+            })
+    _write_csv(output_dir / "emission_statistics.csv", emission_statistical_rows,
+               list(emission_statistical_rows[0]))
+
     reference_id = f"p_{args.p_integrated:g}"
     pairs_by_key = {(row["replication"], row["condition_id"]): row for row in pair_rows}
     sensitivity_rows = []
@@ -313,7 +367,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
         _write_csv(output_dir / "sensitivity_effects.csv", sensitivity_rows, list(sensitivity_rows[0]))
 
     manifest = {
-        "experiment_schema_version": 3,
+        "experiment_schema_version": 5,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "baseline_p": 0.0, "integrated_p": args.p_integrated,
         "probabilities": [c["p_integration"] for c in conditions if c["factor"] == "integration_probability"],
@@ -330,15 +384,21 @@ def run_experiment(args: argparse.Namespace) -> Path:
         "parameters_sha256": _file_sha256(Path(__file__).with_name("simulation_parameters.py")),
         "scenario_records": scenario_records,
         "primary_metrics": list(PRIMARY_METRICS),
+        "emission_pair_metrics": list(EMISSION_PAIR_METRICS),
         "statistics": ("integrated minus matching p=0 within each condition and replication; "
                        f"{BOOTSTRAP_RESAMPLES} paired bootstrap resamples, "
                        f"pointwise percentile {100 * (BOOTSTRAP_QUANTILES[1] - BOOTSTRAP_QUANTILES[0]):g}% "
                        "interval; no pooling across conditions"),
         "sensitivity_effects": ("alternative paired delta minus reference paired delta within replication; "
                                 "pointwise paired bootstrap intervals"),
+        "emission_statistics": ("paired total-emission change divided by completed grocery or positive net "
+                                "additional service units; percentage changes and emission-output elasticity; "
+                                "pointwise paired bootstrap intervals"),
         "replication_unit": "independently seeded day block; conditions sharing a replication seed are dependent",
         "visualization_condition": "baseline or reference integration probability",
-        "interpretation": "Grocery demand exists only for integrated orders; integrated route is store-restaurant-customer.",
+        "interpretation": ("Food-only is the baseline. One completed food component and one completed grocery "
+                           "component are equal unweighted service units; integrated route is "
+                           "store-restaurant-customer."),
     }
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 

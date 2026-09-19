@@ -446,7 +446,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                     self.assertEqual(Decimal(row["driver_operating_cost"]), Decimal(200))
                     self.assertEqual(int(row["emission_units"]), 60)
                     metadata = json.loads((destination / "metadata.json").read_text())
-                    self.assertEqual(metadata["schema_version"], 4)
+                    self.assertEqual(metadata["schema_version"], 6)
                     self.assertEqual(metadata["financial_parameters"]["delivery_minimum_fee"], "9000")
                     self.assertEqual(metadata["financial_parameters"]["delivery_fee_per_km"], "2250")
                     self.assertEqual(metadata["financial_parameters"]["driver_platform_share"], "0.08")
@@ -575,7 +575,7 @@ class CancellationKpiTests(unittest.TestCase):
                         tables[name] = list(reader)
                 summary = json.loads((destination / "summary.json").read_text())
                 metadata = json.loads((destination / "metadata.json").read_text())
-                self.assertEqual(metadata["schema_version"], 4)
+                self.assertEqual(metadata["schema_version"], 6)
                 self.assertNotIn("UNRESOLVED", json.dumps([summary, metadata]))
                 self.assertEqual(summary["run_status"], "PARTIAL")
                 for kind, label, expected_value in (("FOOD", "restaurant", 30000),
@@ -624,6 +624,18 @@ class FullRunAndExportTests(unittest.TestCase):
         self.assertEqual((len(model.restaurants), len(model.stores)), (50, 15))
         self.assertTrue(all(m.pos is not None for m in model.merchants_by_id.values()))
         self.assertTrue(0 <= summary["driver_utilization"] <= 1)
+        completed_integrated = sum(
+            o.status == OrderStatus.COMPLETED and o.order_type == OrderType.INTEGRATED
+            for o in model.orders.values()
+        )
+        self.assertEqual(summary["completed_food_service_units"], summary["completed_orders"])
+        self.assertEqual(summary["completed_grocery_service_units"], completed_integrated)
+        self.assertEqual(summary["completed_service_units"],
+                         summary["completed_orders"] + completed_integrated)
+        expected_productivity = summary["completed_service_units"] / (len(model.drivers) * 24)
+        self.assertAlmostEqual(summary["service_units_per_driver_hour"], expected_productivity)
+        self.assertAlmostEqual(summary["emission_intensity_per_service_unit"],
+                               summary["emission_units"] / summary["completed_service_units"])
         for order in model.orders.values():
             self.assertEqual(order.settled, order.status == OrderStatus.COMPLETED)
             if order.status == OrderStatus.CANCELLED:

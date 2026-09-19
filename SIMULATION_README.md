@@ -75,8 +75,8 @@ replications. Potential grocery is instantiated only for integrated orders,
 following Store → Restaurant → Customer.
 
 Outputs under `output/experiments` include one scenario per replication;
-`run_summaries.csv`, `paired_differences.csv`,
-`paired_statistics.csv`, `sensitivity_effects.csv`, and `manifest.json`. Each contrast subtracts `p=0`
+`run_summaries.csv`, `paired_differences.csv`, `paired_statistics.csv`,
+`emission_statistics.csv`, `sensitivity_effects.csv`, and `manifest.json`. Each contrast subtracts `p=0`
 at the same replication and food preparation multiplier. Pointwise 95% bootstrap
 intervals resample whole day pairs separately for each condition. Columns include
 `condition_id`, `factor`, all four factor levels, and `baseline_condition_id`.
@@ -85,7 +85,10 @@ each alternative condition's paired delta within the same replication. This is
 the direct sensitivity effect; for food preparation it accounts for the change
 in the food-only baseline as well. It is written when sensitivity alternatives exist.
 Additional metrics include cancellation rate, unfinished-order rate, driver
-utilization and daily profit per driver. Read conditional time means with
+utilization and daily profit per driver. The primary productivity metric is
+`service_units_per_driver_hour`: one completed food component plus one completed
+grocery component, divided by Drivers and elapsed hours. Food and grocery are
+equal, unweighted service units. Read conditional time means with
 completion rate and observation counts.
 
 `--summary-only` skips the seven detailed engine export files per run.
@@ -166,6 +169,21 @@ Satu hari menghasilkan 1440 record KPI, dengan label tick 0 sampai 1439, serta
 dari grid, tetapi riwayat order dan komponen tetap tersimpan. Merchant permanen
 tidak dihapus setelah pickup.
 
+Produktivitas utama adalah `completed_service_units / (num_drivers *
+elapsed_ticks / 60)`. Satu order food-only `COMPLETED` menghasilkan satu unit
+food; satu order integrated `COMPLETED` menghasilkan satu unit food dan satu
+unit grocery. Komponen `HANDED_OVER` belum dihitung selesai. KPI pendukung
+`service_units_per_busy_driver_hour` dan `service_units_per_km` memakai definisi
+unit layanan yang sama.
+
+KPI emisi utama adalah `emission_intensity_per_service_unit`, yaitu total unit
+emisi dibagi `completed_service_units`. Total emisi tetap tersedia sebagai
+`emission_units`. Untuk setiap paired comparison, controller menghitung tambahan
+emisi per completed grocery, tambahan emisi per tambahan output layanan bersih,
+persentase perubahan output dan emisi, serta emission-output elasticity. Rasio
+per tambahan output hanya diisi ketika output bersih meningkat. Seluruh angka
+masih menggunakan unit emisi model, bukan kg CO2e yang telah dikalibrasi.
+
 - Assignment waiting: `assigned - created`.
 - Delivery service: `delivered - created`.
 - Acknowledgement delay: `completed - delivered`.
@@ -217,7 +235,7 @@ menggunakan seluruh event yang sudah terjadi sampai waktu tersebut.
 
 Pembatalan customer mendahului pembaruan merchant: jika pembatalan bertepatan
 dengan tick persiapan selesai dan komponen masih PREPARING, komponen dihitung.
-Rata-rata persiapan baseline adalah 15 menit untuk food dan 20 menit untuk
+Rata-rata persiapan baseline adalah sekitar 12,90 menit untuk food dan 31 menit untuk
 grocery, sedangkan timeout 23 menit. KPI ini dapat bernilai nol walaupun ada
 pembatalan READY.
 
@@ -225,8 +243,10 @@ Ini adalah pencatatan nilai produk yang dibatalkan sebagai KPI agen; tidak ada
 mekanisme pembayar, pembayaran kompensasi, atau refund. KPI tidak mengubah
 revenue/profit. Rumus pajak dan revenue tetap mengikuti asumsi model PDF.
 
-Metadata standalone menggunakan `schema_version: 3`; run dengan shared experiment
-scenario menggunakan skema 4. Perubahan skema ini mencatat parameter tarif baru
+Metadata standalone menggunakan `schema_version: 6`; run dengan shared experiment
+scenario menggunakan skema 7. Manifest controller menggunakan
+`experiment_schema_version: 5`. Perubahan skema ini mencatat KPI produktivitas,
+intensitas dan statistik emisi, serta parameter tarif
 `delivery_minimum_fee`, `delivery_fee_per_km`, dan
 `driver_delivery_fee_share`. Field compensation lama pada order,
 komponen, merchant, dan rekap diganti dengan KPI serta kebijakan
@@ -243,7 +263,7 @@ membedakan model pada ekspor lama dan baru. Ekspor lama tidak dimigrasikan.
 
 Urutan tick: generate, Customer, Store, Restaurant, Driver, resolve, KPI.
 Driver diacak setiap tick oleh RNG model. Customer membatalkan order AVAILABLE
-tepat pada usia 60 menit sebelum matching tick tersebut. Order ASSIGNED tidak
+tepat pada usia 23 menit sebelum matching tick tersebut. Order ASSIGNED tidak
 timeout. Persiapan siap pada `created + duration`, termasuk durasi nol.
 
 Hanya cabang state awal Driver yang dieksekusi per tick. Karena merchant aktif
@@ -284,8 +304,8 @@ Matplotlib 3.11.1. Daftar dependensi yang sama tersedia dalam
 
 Validasi baseline Manhattan pada 13 September 2026: **39 pengujian lulus**
 (32 engine, 7 visualizer headless) dalam environment `abms` dengan versi di atas.
-Pada 17 September 2026, tiga tes pengendali eksperimen menambah total suite
-menjadi **42 pengujian lulus**.
+Pada 19 September 2026, pengujian engine, controller, dan visualizer berjumlah
+**48 pengujian lulus**.
 Pemeriksaan seed 42 untuk `p_integration` 0, 0,5, dan 1 masing-masing menghasilkan
 300 order dan 1440 record KPI serta lolos rekonsiliasi status, jarak, dan keuangan.
 Hasil ilustratif lengkap dan bukti pengujian tercantum dalam PDF; bukan target

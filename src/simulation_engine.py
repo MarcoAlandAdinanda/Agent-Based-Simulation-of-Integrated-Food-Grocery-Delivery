@@ -34,7 +34,7 @@ from mesa.space import MultiGrid
 if __package__:
     from .simulation_parameters import (
         ROOT, DEFAULT_DEMAND_CSV, GRID_WIDTH, GRID_HEIGHT, NUM_DRIVERS,
-        NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TIMEOUT,
+        NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TICKS_PER_HOUR, TIMEOUT,
         DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
@@ -44,7 +44,7 @@ if __package__:
 else:
     from simulation_parameters import (
         ROOT, DEFAULT_DEMAND_CSV, GRID_WIDTH, GRID_HEIGHT, NUM_DRIVERS,
-        NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TIMEOUT,
+        NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TICKS_PER_HOUR, TIMEOUT,
         DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
@@ -765,7 +765,17 @@ class IntegratedDeliveryModel(mesa.Model):
         components = [c for order in orders for c in order.components]
         statuses = Counter(order.status for order in orders)
         types = Counter(order.order_type for order in orders)
+        completed_orders = [order for order in orders if order.status == OrderStatus.COMPLETED]
+        completed_food_service_units = len(completed_orders)
+        completed_grocery_service_units = sum(
+            order.order_type == OrderType.INTEGRATED for order in completed_orders
+        )
+        completed_service_units = completed_food_service_units + completed_grocery_service_units
         moves = sum(d.movement_count for d in self.drivers)
+        elapsed_driver_hours = len(self.drivers) * elapsed_ticks / TICKS_PER_HOUR
+        busy_driver_hours = sum(d.busy_ticks for d in self.drivers) / TICKS_PER_HOUR
+        travel_distance_km = moves * KM_PER_STEP
+        total_emission_units = moves * EMISSION_PER_STEP
         driver_revenue_total = sum((d.revenue for d in self.drivers), ZERO)
         restaurant_revenue = sum((m.revenue for m in self.restaurants), ZERO)
         store_revenue = sum((m.revenue for m in self.stores), ZERO)
@@ -779,10 +789,21 @@ class IntegratedDeliveryModel(mesa.Model):
             "delivered_cumulative": sum(o.delivered_tick is not None for o in orders),
             "active_orders": len(self.active_orders),
             "active_customers": len(self.customers),
+            "completed_food_service_units": completed_food_service_units,
+            "completed_grocery_service_units": completed_grocery_service_units,
+            "completed_service_units": completed_service_units,
+            "service_units_per_driver_hour": (completed_service_units / elapsed_driver_hours
+                                               if elapsed_driver_hours else None),
+            "service_units_per_busy_driver_hour": (completed_service_units / busy_driver_hours
+                                                    if busy_driver_hours else None),
+            "service_units_per_km": (completed_service_units / float(travel_distance_km)
+                                     if travel_distance_km else None),
+            "emission_intensity_per_service_unit": (total_emission_units / completed_service_units
+                                                     if completed_service_units else None),
             "movement_count": moves,
-            "travel_distance_km": moves * KM_PER_STEP,
+            "travel_distance_km": travel_distance_km,
             "driver_operating_cost": moves * COST_PER_STEP,
-            "emission_units": moves * EMISSION_PER_STEP,
+            "emission_units": total_emission_units,
             "driver_revenue": driver_revenue_total,
             "restaurant_revenue": restaurant_revenue,
             "store_revenue": store_revenue,
@@ -918,7 +939,7 @@ class IntegratedDeliveryModel(mesa.Model):
             except PackageNotFoundError:
                 packages[name] = None
         return {
-            "schema_version": 5 if self.experiment_scenario is not None else 4,
+            "schema_version": 7 if self.experiment_scenario is not None else 6,
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed,
@@ -996,6 +1017,11 @@ class IntegratedDeliveryModel(mesa.Model):
                 "pickup_wait_ticks": "unsatisfied pickup-state activations; observed mean only after handover",
                 "pickup_wait_ticks_so_far": "all unsatisfied pickup activations, including unfinished pickups",
                 "driver_utilization": "busy ticks / elapsed ticks (fleet: sum / drivers / elapsed ticks)",
+                "completed_service_units": "one food unit per COMPLETED order plus one grocery unit per COMPLETED integrated order; equal unweighted units",
+                "service_units_per_driver_hour": "completed_service_units / (drivers * elapsed_ticks / 60)",
+                "service_units_per_busy_driver_hour": "completed_service_units / (driver_busy_ticks / 60)",
+                "service_units_per_km": "completed_service_units / travel_distance_km",
+                "emission_intensity_per_service_unit": "emission_units / completed_service_units; model emission units, not calibrated CO2e",
                 "delivered_orders": "current DELIVERED status, excludes COMPLETED",
                 "delivered_cumulative": "all delivered events, includes COMPLETED",
                 "missing_values": "CSV blank / JSON null; no zero substitution for unobserved metrics",
