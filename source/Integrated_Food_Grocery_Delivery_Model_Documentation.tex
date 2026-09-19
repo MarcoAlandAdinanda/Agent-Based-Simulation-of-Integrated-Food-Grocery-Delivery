@@ -60,6 +60,8 @@ $D_{d,o}$ & Matching distance to first Merchant. & $D(d,m)$, then FIFO, then ord
 $(x_a,y_a)$ & Coordinates of agent $a$. & Integers 0--49 on each axis.\\
 $L_o$ & Billable distance in km. & Merchant-to-Customer legs only; see \S1.16.\\
 $C_o^F,C_o^G$ & Food and grocery item values in rupiah. & Nonnegative integer draws; $C_o^G=0$ for food-only.\\
+$\alpha_D$ & Platform share of the delivery fee. & Fixed at $0.08$ for every completed order.\\
+$\alpha_M$ & Platform share of gross Merchant proceeds. & Baseline assumption $0.1781025273$, common to Restaurants and Stores.\\
 $N_d^{\rm move}$ & Actual cell changes by Driver $d$. & Includes travel to the first pickup.\\
 \bottomrule
 \end{longtable}
@@ -284,7 +286,7 @@ For Merchant $m$, define the historical set $\mathcal C_m^{\rm stop}$ of compone
 \[U_m^{\rm cancel}=|\mathcal C_m^{\rm stop}|,\qquad V_m^{\rm cancel}=\sum_{c\in\mathcal C_m^{\rm stop}}\mathrm{item\_value}_c.\]
 The exported fields are \code{preparing_cancelled_units} and \code{preparing_cancelled_product_value}. One food/grocery component counts as one unit, including a zero-value product. Value is rupiah before tax, fees and commissions. Food and grocery components are evaluated independently. Repeated reads or exports do not increment the values; they are derived from terminal events. Restaurant and Store aggregates are separate.
 
-These are product-value accounting KPIs, with no payer, compensation payment, refund, inventory replenishment or revenue/profit posting. READY cancellation events remain records, not an inventory or waste-cost model. Compensation is not an unresolved active field in standalone schema 3 or paired-scenario schema 4. The timeout is 23 minutes, while grocery preparation has mean 31 minutes, so PREPARING cancellation KPIs are expected to be especially relevant for unassigned integrated orders.
+These are product-value accounting KPIs, with no payer, compensation payment, refund, inventory replenishment or revenue/profit posting. READY cancellation events remain records, not an inventory or waste-cost model. Compensation is not an unresolved active field in standalone schema 4 or paired-scenario schema 5. The timeout is 23 minutes, while grocery preparation has mean 31 minutes, so PREPARING cancellation KPIs are expected to be especially relevant for unassigned integrated orders.
 
 \subsection{Price Generation}
 Food and integrated grocery item values are
@@ -312,12 +314,18 @@ At Rp400/km and 0.5 km/orthogonal step, each actual cell change costs Rp200. Emi
 \subsection{Revenue and Profit}
 For each completed order and Merchant component, the implemented equations remain
 \[
-R_{d,o}=F_o^{\rm del},\qquad
-R_{m,o}=(C_o^m+0.10C_o^m)-(0.1801\times1.11\times C_o^m)(1-0.02),
+G_{m,o}=(1+0.10)C_o^m,\qquad
+R_{d,o}=(1-\alpha_D)F_o^{\rm del}=0.92F_o^{\rm del},
+\]
+\[
+R_{m,o}=(1-\alpha_M)G_{m,o}=0.8218974727G_{m,o}
+=0.90408722C_o^m,
 \]
 \[R_{p,o}=P_o-R_{d,o}-\sum_{m\in M_o}R_{m,o},\qquad
 \Pi_d=\sum_oR_{d,o}-200N_d^{\rm move}.\]
-The complete delivery fee is assigned to the Driver as a neutral baseline because no public platform-specific Indonesian delivery-payout schedule was available. Consequently the Platform takes no direct delivery-fee margin in this model; it retains the residual arising from customer payment and Merchant settlement. The Merchant multiplier simplifies to $0.90408722$ times item value. Settlement occurs once in resolution after \st{COMPLETED}; a guard prevents repeated posting. The historical assigned Driver receives the credit even if it has claimed another order. An order delivered at tick 1439 remains unacknowledged and receives no revenue in that run.
+The Driver share is fixed at 92 percent for every order, so the Platform retains 8 percent of the delivery fee. This implements the study's constant-share policy using Grab Indonesia's statement that its Driver-partner commission is at most 8 percent from 1 July 2026; the model deliberately applies the maximum uniformly and does not implement transaction-level exceptions. See the \href{https://www.grab.com/id/en/press/others/perkuat-keselamatan-transportasi-online-grab-kementerian-perhubungan-dan-aisi-latih-1-052-mitra-pengemudi-untuk-berkendara-aman-di-lima-kota/}{Grab Indonesia announcement}.
+
+Grab's public Merchant terms confirm that a service fee is deducted but place its percentage in Merchant-specific commercial terms rather than publishing one universal GrabFood/GrabMart rate. The common $\alpha_M=0.1781025273$ is therefore an explicit modeling assumption for both Restaurants and Stores, chosen to preserve the preceding specification's effective settlement while replacing its composite expression with one auditable share of gross Merchant proceeds. It is not presented as an official Grab tariff. See the \href{https://www.grab.com/id/merchant/food/merchant-terms/}{GrabMerchant terms}. Platform revenue remains the residual of customer payment after Driver and Merchant shares; it is revenue, not Platform profit. Settlement occurs once in resolution after \st{COMPLETED}; a guard prevents repeated posting. The historical assigned Driver receives the credit even if it has claimed another order. An order delivered at tick 1439 remains unacknowledged and receives no revenue in that run.
 
 Money is calculated with \code{Decimal} and no explicit intermediate rounding; display formatting alone rounds. JSON serializes Decimal values as strings and CSV as decimal text. The engine computes Driver profit; it does not model Merchant or Platform costs or their profits. These equations remain modeling assumptions requiring independent empirical validation.
 
@@ -591,7 +599,7 @@ Run these examples from the project root. The default CSV is independent of work
 \section{Exports, KPI Catalog, and Reproducibility}\label{sec:exports}
 \subsection{Seven-File Export Contract}
 \begin{longtable}{P{33mm}P{27mm}P{101mm}}
-\caption{Exported files (standalone schema 3; paired-scenario schema 4)}\\
+\caption{Exported files (standalone schema 4; paired-scenario schema 5)}\\
 \toprule File & Granularity & Contents\\\midrule\endfirsthead
 \toprule File & Granularity & Contents (continued)\\\midrule\endhead
 \code{kpi_ticks.csv} & End of each executed tick & Cumulative KPI row, clock, Driver activation order, agent-state and component-status counts, time means/counts, cancellation units/value, travel and finance.\\
@@ -630,7 +638,7 @@ Money is Decimal text in CSV and a JSON string. Missing observations are CSV bla
 Default destinations use UTC timestamp plus a UUID fragment under the project output directory. A supplied destination must be new or empty; existing results are never intentionally overwritten. Seven files are written sequentially, so an I/O failure can leave a partial directory (review finding R1). Export does not advance the model or consume its RNG.
 
 \subsection{Schema and Provenance}
-Standalone \code{metadata.json} declares \code{schema_version: 3}; experiment-scenario runs declare version 4 and include \code{experiment_scenario} seed and hashes, plus the shared-random-input policy. Version 3/4 records \code{delivery_minimum_fee}, \code{delivery_fee_per_km}, and \code{driver_delivery_fee_share}; older exports are not migrated or rewritten. Both retain PREPARING-only Merchant cancellation KPIs without payment postings. Compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. The daily-count and Driver-count flags extend the standalone CLI. Metadata config includes both values, and the historical baseline object records the actual run population. Engine table schemas remain unchanged; the current controller manifest declares \code{experiment_schema_version: 3}.
+Standalone \code{metadata.json} declares \code{schema_version: 4}; experiment-scenario runs declare version 5 and include \code{experiment_scenario} seed and hashes, plus the shared-random-input policy. Version 4/5 records \code{delivery_minimum_fee}, \code{delivery_fee_per_km}, \code{driver_platform_share}, \code{driver_delivery_fee_share}, \code{merchant_platform_share}, and the Merchant share basis; older exports are not migrated or rewritten. Both retain PREPARING-only Merchant cancellation KPIs without payment postings. Compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. The daily-count and Driver-count flags extend the standalone CLI. Metadata config includes both values, and the historical baseline object records the actual run population. Engine table schemas remain unchanged; the current controller manifest declares \code{experiment_schema_version: 3}.
 
 Demand provenance includes resolved path, SHA-256 of exact bytes, column mapping, aggregation, normalized weights, hourly allocation and minute schedule. PDF provenance includes path and SHA-256 captured at model construction, or null if the file was absent. Export records Python and installed library versions and an export timestamp. No engine/visualizer source hash is included in simulation metadata; Appendix~\ref{sec:validation} separately identifies reviewed source bytes.
 
@@ -721,7 +729,7 @@ The optional \code{--visualize-replication} selects a one-based replication; \co
 
 By default, the controller creates a unique directory under \path{output/experiments}; an explicit destination must be new or empty. It writes \code{run_summaries.csv}, \code{paired_differences.csv}, \code{paired_statistics.csv}, \code{sensitivity_effects.csv} when alternatives exist, saved scenario JSON files and \code{manifest.json}. Tables carry condition ID, factor and all four factor-level fields. The pair and statistical tables mark \code{primary_comparison} only for $p=p^*$ at reference factor settings; \code{primary_metric} identifies designated outcomes.
 
-The manifest records conditions, reference values, run/scenario counts, seeds, scenario paths/hashes, input and code hashes, generator version, metric names and interval method. It declares \code{experiment_schema_version: 3}. Engine metadata uses standalone schema 3 and scenario schema 4. Detailed engine exports are under \path{runs/} unless suppressed. A replay is exported separately and does not enter the experiment tables.
+The manifest records conditions, reference values, run/scenario counts, seeds, scenario paths/hashes, input and code hashes, generator version, metric names and interval method. It declares \code{experiment_schema_version: 3}. Engine metadata uses standalone schema 4 and scenario schema 5. Detailed engine exports are under \path{runs/} unless suppressed. A replay is exported separately and does not enter the experiment tables.
 
 \appendix
 \section{Review Findings and Disposition}\label{sec:findings}

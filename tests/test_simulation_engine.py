@@ -446,10 +446,15 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                     self.assertEqual(Decimal(row["driver_operating_cost"]), Decimal(200))
                     self.assertEqual(int(row["emission_units"]), 60)
                     metadata = json.loads((destination / "metadata.json").read_text())
-                    self.assertEqual(metadata["schema_version"], 3)
+                    self.assertEqual(metadata["schema_version"], 4)
                     self.assertEqual(metadata["financial_parameters"]["delivery_minimum_fee"], "9000")
                     self.assertEqual(metadata["financial_parameters"]["delivery_fee_per_km"], "2250")
-                    self.assertEqual(metadata["financial_parameters"]["driver_delivery_fee_share"], "1")
+                    self.assertEqual(metadata["financial_parameters"]["driver_platform_share"], "0.08")
+                    self.assertEqual(metadata["financial_parameters"]["driver_delivery_fee_share"], "0.92")
+                    self.assertEqual(
+                        metadata["financial_parameters"]["merchant_platform_share"],
+                        "0.1781025272727272727272727273",
+                    )
                     self.assertEqual(metadata["policies"]["matching"],
                                      "Manhattan to first merchant, creation tick, order ID")
                     self.assertIn("Manhattan", metadata["policies"]["billable_distance"])
@@ -490,7 +495,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                 self.assertEqual(driver.revenue, 0)
                 order.status = OrderStatus.COMPLETED
                 model._settle_order(order)
-                self.assertEqual(order.driver_revenue, order.delivery_fee)
+                self.assertEqual(order.driver_revenue, order.delivery_fee * Decimal("0.92"))
                 expected_merchant = sum((Decimal(c.item_value) * Decimal("0.90408722") for c in order.components), Decimal(0))
                 self.assertEqual(sum(c.settled_revenue for c in order.components), expected_merchant)
                 self.assertEqual(order.platform_revenue, order.customer_payment - order.driver_revenue - expected_merchant)
@@ -570,7 +575,7 @@ class CancellationKpiTests(unittest.TestCase):
                         tables[name] = list(reader)
                 summary = json.loads((destination / "summary.json").read_text())
                 metadata = json.loads((destination / "metadata.json").read_text())
-                self.assertEqual(metadata["schema_version"], 3)
+                self.assertEqual(metadata["schema_version"], 4)
                 self.assertNotIn("UNRESOLVED", json.dumps([summary, metadata]))
                 self.assertEqual(summary["run_status"], "PARTIAL")
                 for kind, label, expected_value in (("FOOD", "restaurant", 30000),

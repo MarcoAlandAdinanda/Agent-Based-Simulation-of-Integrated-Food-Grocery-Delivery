@@ -49,12 +49,18 @@ EMISSION_PER_STEP = 60
 DELIVERY_MINIMUM_FEE = Decimal("9000")
 DELIVERY_FEE_PER_KM = Decimal("2250")
 TAX_RATE = Decimal("0.10")
-# Public platform-specific delivery payout data are unavailable. The neutral
-# baseline therefore assigns the complete customer delivery fee to the Driver.
-MERCHANT_ADDITION_RATE = Decimal("0.10")
-MERCHANT_DEDUCTION_RATE = Decimal("0.1801")
-MERCHANT_DEDUCTION_MULTIPLIER = Decimal("1.11")
-MERCHANT_DEDUCTION_DISCOUNT = Decimal("0.02")
+# Grab announced a maximum 8% Driver revenue share for the platform from
+# 1 July 2026. The model applies that percentage uniformly to every order.
+DRIVER_PLATFORM_SHARE = Decimal("0.08")
+DRIVER_DELIVERY_FEE_SHARE = Decimal("1") - DRIVER_PLATFORM_SHARE
+
+# Grab does not publish one universal GrabFood/GrabMart merchant commission;
+# commercial terms can differ by merchant and delivery model. The simulation
+# therefore uses one explicit baseline assumption for both Restaurants and
+# Stores. This effective share preserves the prior merchant settlement level
+# while expressing it as a single, generalizable proportion of gross merchant
+# proceeds (item value plus modeled tax). It is not an official Grab tariff.
+MERCHANT_PLATFORM_SHARE = Decimal("0.1781025272727272727272727273")
 
 # Paired experiment defaults. For paired comparisons P_INTEGRATION must be > 0.
 DEFAULT_REPLICATIONS = 30

@@ -38,9 +38,8 @@ if __package__:
         DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
-        TAX_RATE,
-        MERCHANT_ADDITION_RATE, MERCHANT_DEDUCTION_RATE,
-        MERCHANT_DEDUCTION_MULTIPLIER, MERCHANT_DEDUCTION_DISCOUNT,
+        TAX_RATE, DRIVER_PLATFORM_SHARE, DRIVER_DELIVERY_FEE_SHARE,
+        MERCHANT_PLATFORM_SHARE,
     )
 else:
     from simulation_parameters import (
@@ -49,9 +48,8 @@ else:
         DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
-        TAX_RATE,
-        MERCHANT_ADDITION_RATE, MERCHANT_DEDUCTION_RATE,
-        MERCHANT_DEDUCTION_MULTIPLIER, MERCHANT_DEDUCTION_DISCOUNT,
+        TAX_RATE, DRIVER_PLATFORM_SHARE, DRIVER_DELIVERY_FEE_SHARE,
+        MERCHANT_PLATFORM_SHARE,
     )
 
 SPECIFICATION_PDF = ROOT / "source" / "Integrated_Food_Grocery_Delivery_Model_Documentation.pdf"
@@ -272,11 +270,10 @@ def manhattan(a: tuple[int, int], b: tuple[int, int]) -> int:
 
 
 def merchant_revenue(item_value: int) -> Decimal:
-    """Exact decimal evaluation of PDF §1.18; no intermediate rounding."""
+    """Merchant gross proceeds less the common modeled platform share."""
     value = Decimal(item_value)
-    return (value + MERCHANT_ADDITION_RATE * value
-            - MERCHANT_DEDUCTION_RATE * MERCHANT_DEDUCTION_MULTIPLIER
-            * value * (1 - MERCHANT_DEDUCTION_DISCOUNT))
+    gross_proceeds = value * (1 + TAX_RATE)
+    return gross_proceeds * (1 - MERCHANT_PLATFORM_SHARE)
 
 
 def elapsed(end: int | None, start: int | None) -> int | None:
@@ -707,7 +704,7 @@ class IntegratedDeliveryModel(mesa.Model):
         if order.status != OrderStatus.COMPLETED or order.settled:
             return
         driver = self.drivers_by_id[order.assigned_driver_id]
-        order.driver_revenue = order.delivery_fee
+        order.driver_revenue = order.delivery_fee * DRIVER_DELIVERY_FEE_SHARE
         driver.revenue += order.driver_revenue
         merchant_total = ZERO
         for component in order.components:
@@ -921,7 +918,7 @@ class IntegratedDeliveryModel(mesa.Model):
             except PackageNotFoundError:
                 packages[name] = None
         return {
-            "schema_version": 4 if self.experiment_scenario is not None else 3,
+            "schema_version": 5 if self.experiment_scenario is not None else 4,
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed,
@@ -957,11 +954,10 @@ class IntegratedDeliveryModel(mesa.Model):
                 "delivery_minimum_fee": DELIVERY_MINIMUM_FEE,
                 "delivery_fee_per_km": DELIVERY_FEE_PER_KM,
                 "tax_rate": TAX_RATE,
-                "driver_delivery_fee_share": Decimal("1"),
-                "merchant_addition_rate": MERCHANT_ADDITION_RATE,
-                "merchant_deduction_rate": MERCHANT_DEDUCTION_RATE,
-                "merchant_deduction_multiplier": MERCHANT_DEDUCTION_MULTIPLIER,
-                "merchant_deduction_discount": MERCHANT_DEDUCTION_DISCOUNT,
+                "driver_platform_share": DRIVER_PLATFORM_SHARE,
+                "driver_delivery_fee_share": DRIVER_DELIVERY_FEE_SHARE,
+                "merchant_platform_share": MERCHANT_PLATFORM_SHARE,
+                "merchant_share_basis": "item value plus modeled tax",
             },
             "demand_input": {"path": str(self.config.demand_csv), "sha256": self.demand_sha256,
                              "hour_column": "hour", "weight_column": "avg_demand",
