@@ -285,6 +285,11 @@ def mean_observed(values) -> float | None:
     return float(sum(observed) / len(observed)) if observed else None
 
 
+def percentile_observed(values, quantile: float) -> float | None:
+    observed = [value for value in values if value is not None]
+    return float(np.quantile(observed, quantile)) if observed else None
+
+
 @dataclass
 class MerchantOrderComponent:
     order_id: int
@@ -766,6 +771,9 @@ class IntegratedDeliveryModel(mesa.Model):
         statuses = Counter(order.status for order in orders)
         types = Counter(order.order_type for order in orders)
         completed_orders = [order for order in orders if order.status == OrderStatus.COMPLETED]
+        integrated_orders = [order for order in orders if order.order_type == OrderType.INTEGRATED]
+        completed_integrated_orders = [order for order in integrated_orders
+                                       if order.status == OrderStatus.COMPLETED]
         completed_food_service_units = len(completed_orders)
         completed_grocery_service_units = sum(
             order.order_type == OrderType.INTEGRATED for order in completed_orders
@@ -821,6 +829,41 @@ class IntegratedDeliveryModel(mesa.Model):
             "preparation_stopped_events": sum(c.cancellation_event == "PREPARATION_STOPPED" for c in components),
             "driver_activation_order": ",".join(map(str, self.last_driver_activation_order)),
         }
+        food_completion_ticks = [elapsed(o.completed_tick, o.created_tick) for o in completed_orders]
+        food_pickup_waits = [o.food_pickup_wait_ticks for o in orders
+                             if o.food.handed_over_tick is not None]
+        food_post_pickup_ticks = [elapsed(o.delivered_tick, o.food.handed_over_tick)
+                                  for o in completed_orders]
+        integrated_completion_ticks = [elapsed(o.completed_tick, o.created_tick)
+                                        for o in completed_integrated_orders]
+        integrated_food_pickup_waits = [o.food_pickup_wait_ticks for o in integrated_orders
+                                        if o.food.handed_over_tick is not None]
+        integrated_grocery_pickup_waits = [o.grocery_pickup_wait_ticks for o in integrated_orders
+                                           if o.grocery is not None and o.grocery.handed_over_tick is not None]
+        metrics.update({
+            "food_completion_rate": len(completed_orders) / len(orders) if orders else None,
+            "food_cancellation_rate": statuses[OrderStatus.CANCELLED] / len(orders) if orders else None,
+            "food_unfinished_rate": len(self.active_orders) / len(orders) if orders else None,
+            "mean_food_completion_ticks": mean_observed(food_completion_ticks),
+            "p90_food_completion_ticks": percentile_observed(food_completion_ticks, 0.90),
+            "p90_food_pickup_wait_ticks": percentile_observed(food_pickup_waits, 0.90),
+            "mean_food_post_pickup_delivery_ticks": mean_observed(food_post_pickup_ticks),
+            "p90_food_post_pickup_delivery_ticks": percentile_observed(food_post_pickup_ticks, 0.90),
+            "integrated_completion_rate": (len(completed_integrated_orders) / len(integrated_orders)
+                                            if integrated_orders else None),
+            "integrated_cancellation_rate": (
+                sum(o.status == OrderStatus.CANCELLED for o in integrated_orders) / len(integrated_orders)
+                if integrated_orders else None),
+            "integrated_unfinished_rate": (
+                sum(o.order_id in self.active_orders for o in integrated_orders) / len(integrated_orders)
+                if integrated_orders else None),
+            "mean_integrated_completion_ticks": mean_observed(integrated_completion_ticks),
+            "p90_integrated_completion_ticks": percentile_observed(integrated_completion_ticks, 0.90),
+            "mean_integrated_food_pickup_wait_ticks": mean_observed(integrated_food_pickup_waits),
+            "p90_integrated_food_pickup_wait_ticks": percentile_observed(integrated_food_pickup_waits, 0.90),
+            "mean_integrated_grocery_pickup_wait_ticks": mean_observed(integrated_grocery_pickup_waits),
+            "p90_integrated_grocery_pickup_wait_ticks": percentile_observed(integrated_grocery_pickup_waits, 0.90),
+        })
         for state in DriverState:
             metrics[f"drivers_{state.value.lower()}"] = sum(d.state == state for d in self.drivers)
         for kind in ("FOOD", "GROCERY"):
@@ -939,7 +982,7 @@ class IntegratedDeliveryModel(mesa.Model):
             except PackageNotFoundError:
                 packages[name] = None
         return {
-            "schema_version": 7 if self.experiment_scenario is not None else 6,
+            "schema_version": 8 if self.experiment_scenario is not None else 7,
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed,
@@ -1022,6 +1065,9 @@ class IntegratedDeliveryModel(mesa.Model):
                 "service_units_per_busy_driver_hour": "completed_service_units / (driver_busy_ticks / 60)",
                 "service_units_per_km": "completed_service_units / travel_distance_km",
                 "emission_intensity_per_service_unit": "emission_units / completed_service_units; model emission units, not calibrated CO2e",
+                "food_service_protection": "all generated orders contain food; completion, cancellation, unfinished, completion-time P90, pickup-wait P90 and post-pickup delivery metrics cover all food demand",
+                "integrated_customer_experience": "completion, cancellation, unfinished, completion-time P90 and component pickup waits restricted to integrated orders; null when no integrated orders exist",
+                "percentile_method": "NumPy linear quantile over observed values; unobserved values omitted",
                 "delivered_orders": "current DELIVERED status, excludes COMPLETED",
                 "delivered_cumulative": "all delivered events, includes COMPLETED",
                 "missing_values": "CSV blank / JSON null; no zero substitution for unobserved metrics",

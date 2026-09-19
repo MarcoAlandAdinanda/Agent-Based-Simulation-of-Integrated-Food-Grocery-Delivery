@@ -446,7 +446,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                     self.assertEqual(Decimal(row["driver_operating_cost"]), Decimal(200))
                     self.assertEqual(int(row["emission_units"]), 60)
                     metadata = json.loads((destination / "metadata.json").read_text())
-                    self.assertEqual(metadata["schema_version"], 6)
+                    self.assertEqual(metadata["schema_version"], 7)
                     self.assertEqual(metadata["financial_parameters"]["delivery_minimum_fee"], "9000")
                     self.assertEqual(metadata["financial_parameters"]["delivery_fee_per_km"], "2250")
                     self.assertEqual(metadata["financial_parameters"]["driver_platform_share"], "0.08")
@@ -575,7 +575,7 @@ class CancellationKpiTests(unittest.TestCase):
                         tables[name] = list(reader)
                 summary = json.loads((destination / "summary.json").read_text())
                 metadata = json.loads((destination / "metadata.json").read_text())
-                self.assertEqual(metadata["schema_version"], 6)
+                self.assertEqual(metadata["schema_version"], 7)
                 self.assertNotIn("UNRESOLVED", json.dumps([summary, metadata]))
                 self.assertEqual(summary["run_status"], "PARTIAL")
                 for kind, label, expected_value in (("FOOD", "restaurant", 30000),
@@ -636,6 +636,21 @@ class FullRunAndExportTests(unittest.TestCase):
         self.assertAlmostEqual(summary["service_units_per_driver_hour"], expected_productivity)
         self.assertAlmostEqual(summary["emission_intensity_per_service_unit"],
                                summary["emission_units"] / summary["completed_service_units"])
+        self.assertEqual(summary["food_completion_rate"],
+                         summary["completed_orders"] / summary["generated_orders"])
+        self.assertEqual(summary["food_cancellation_rate"],
+                         summary["cancelled_orders"] / summary["generated_orders"])
+        self.assertEqual(summary["food_unfinished_rate"],
+                         summary["active_orders"] / summary["generated_orders"])
+        completed_ticks = [o.completed_tick - o.created_tick for o in model.orders.values()
+                           if o.status == OrderStatus.COMPLETED]
+        self.assertAlmostEqual(summary["p90_food_completion_ticks"],
+                               float(np.quantile(completed_ticks, 0.90)))
+        completed_integrated_orders = [o for o in model.orders.values()
+                                       if o.order_type == OrderType.INTEGRATED and
+                                       o.status == OrderStatus.COMPLETED]
+        self.assertEqual(summary["integrated_completion_rate"],
+                         len(completed_integrated_orders) / summary["integrated_orders"])
         for order in model.orders.values():
             self.assertEqual(order.settled, order.status == OrderStatus.COMPLETED)
             if order.status == OrderStatus.CANCELLED:

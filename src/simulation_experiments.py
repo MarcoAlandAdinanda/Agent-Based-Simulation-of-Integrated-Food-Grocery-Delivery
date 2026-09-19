@@ -39,6 +39,8 @@ else:
 
 METRICS = (
     "service_units_per_driver_hour", "service_units_per_busy_driver_hour", "service_units_per_km",
+    "food_completion_rate", "p90_food_completion_ticks", "p90_food_pickup_wait_ticks",
+    "mean_food_post_pickup_delivery_ticks", "p90_food_post_pickup_delivery_ticks",
     "completion_rate", "mean_completion_ticks", "mean_food_pickup_wait_ticks",
     "platform_revenue_per_order", "driver_revenue_per_order",
     "merchant_revenue_per_order", "driver_profit_per_order",
@@ -47,13 +49,20 @@ METRICS = (
     "cancellation_rate", "active_rate", "driver_utilization", "driver_profit_per_driver",
 )
 PRIMARY_METRICS = (
-    "service_units_per_driver_hour", "completion_rate", "mean_completion_ticks", "mean_food_pickup_wait_ticks",
+    "service_units_per_driver_hour", "food_completion_rate", "p90_food_completion_ticks",
     "platform_revenue_per_order", "emission_intensity_per_service_unit",
 )
 EMISSION_PAIR_METRICS = (
     "marginal_emission_per_completed_grocery",
     "marginal_emission_per_additional_service_unit",
     "service_output_change_pct", "total_emission_change_pct", "emission_output_elasticity",
+)
+INTEGRATED_EXPERIENCE_METRICS = (
+    "integrated_completion_rate", "p90_integrated_completion_ticks",
+    "integrated_cancellation_rate", "integrated_unfinished_rate",
+    "mean_integrated_completion_ticks", "mean_integrated_food_pickup_wait_ticks",
+    "p90_integrated_food_pickup_wait_ticks", "mean_integrated_grocery_pickup_wait_ticks",
+    "p90_integrated_grocery_pickup_wait_ticks",
 )
 
 
@@ -66,6 +75,15 @@ def _metric_values(summary: dict, num_drivers: int) -> dict[str, float | None]:
         "service_units_per_driver_hour": summary["service_units_per_driver_hour"],
         "service_units_per_busy_driver_hour": summary["service_units_per_busy_driver_hour"],
         "service_units_per_km": summary["service_units_per_km"],
+        "food_completion_rate": summary["food_completion_rate"],
+        "food_cancellation_rate": summary["food_cancellation_rate"],
+        "food_unfinished_rate": summary["food_unfinished_rate"],
+        "mean_food_completion_ticks": summary["mean_food_completion_ticks"],
+        "p90_food_completion_ticks": summary["p90_food_completion_ticks"],
+        "p90_food_pickup_wait_ticks": summary["p90_food_pickup_wait_ticks"],
+        "mean_food_post_pickup_delivery_ticks": summary["mean_food_post_pickup_delivery_ticks"],
+        "p90_food_post_pickup_delivery_ticks": summary["p90_food_post_pickup_delivery_ticks"],
+        **{metric: summary[metric] for metric in INTEGRATED_EXPERIENCE_METRICS},
         "completion_rate": completed / generated,
         "mean_completion_ticks": summary["mean_completion_total_ticks"],
         "mean_food_pickup_wait_ticks": summary["mean_food_pickup_wait_ticks"],
@@ -338,6 +356,28 @@ def run_experiment(args: argparse.Namespace) -> Path:
     _write_csv(output_dir / "emission_statistics.csv", emission_statistical_rows,
                list(emission_statistical_rows[0]))
 
+    service_level_rows = []
+    for condition in conditions:
+        if condition["p_integration"] == 0:
+            continue
+        condition_runs = [row for row in raw_rows if row["condition_id"] == condition["condition_id"]]
+        for metric_index, metric in enumerate(INTEGRATED_EXPERIENCE_METRICS):
+            values = [row[metric] for row in condition_runs if row[metric] is not None]
+            lower, upper = _bootstrap_interval(values, BOOTSTRAP_SEED_BASE + 300_000 + metric_index +
+                                               sum(ord(ch) for ch in condition["condition_id"]))
+            service_level_rows.append({
+                "daily_customers": args.daily_customers, "num_drivers": args.num_drivers,
+                **condition, "primary_comparison": condition["condition_id"] == f"p_{args.p_integrated:g}",
+                "metric": metric,
+                "primary_integrated_experience_metric": metric in (
+                    "integrated_completion_rate", "p90_integrated_completion_ticks"),
+                "observed_replications": len(values),
+                "mean_value": float(np.mean(values)) if values else None,
+                "ci95_lower": lower, "ci95_upper": upper,
+            })
+    _write_csv(output_dir / "service_level_statistics.csv", service_level_rows,
+               list(service_level_rows[0]))
+
     reference_id = f"p_{args.p_integrated:g}"
     pairs_by_key = {(row["replication"], row["condition_id"]): row for row in pair_rows}
     sensitivity_rows = []
@@ -367,7 +407,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
         _write_csv(output_dir / "sensitivity_effects.csv", sensitivity_rows, list(sensitivity_rows[0]))
 
     manifest = {
-        "experiment_schema_version": 5,
+        "experiment_schema_version": 6,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "baseline_p": 0.0, "integrated_p": args.p_integrated,
         "probabilities": [c["p_integration"] for c in conditions if c["factor"] == "integration_probability"],
@@ -385,6 +425,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
         "scenario_records": scenario_records,
         "primary_metrics": list(PRIMARY_METRICS),
         "emission_pair_metrics": list(EMISSION_PAIR_METRICS),
+        "integrated_experience_metrics": list(INTEGRATED_EXPERIENCE_METRICS),
         "statistics": ("integrated minus matching p=0 within each condition and replication; "
                        f"{BOOTSTRAP_RESAMPLES} paired bootstrap resamples, "
                        f"pointwise percentile {100 * (BOOTSTRAP_QUANTILES[1] - BOOTSTRAP_QUANTILES[0]):g}% "
@@ -394,6 +435,9 @@ def run_experiment(args: argparse.Namespace) -> Path:
         "emission_statistics": ("paired total-emission change divided by completed grocery or positive net "
                                 "additional service units; percentage changes and emission-output elasticity; "
                                 "pointwise paired bootstrap intervals"),
+        "service_level_statistics": ("condition-level integrated-customer experience across independently "
+                                     "seeded day blocks; pointwise bootstrap intervals; food-service "
+                                     "protection remains paired against food-only"),
         "replication_unit": "independently seeded day block; conditions sharing a replication seed are dependent",
         "visualization_condition": "baseline or reference integration probability",
         "interpretation": ("Food-only is the baseline. One completed food component and one completed grocery "

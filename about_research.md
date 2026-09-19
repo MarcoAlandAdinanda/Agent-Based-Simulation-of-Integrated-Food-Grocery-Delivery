@@ -93,7 +93,7 @@ Karena baseline hanya melayani food, total emisi pada kondisi integrated dapat m
 
 ### Sub-RQ 3 — Service Level
 
-> **Sub-RQ 3:** Apakah peningkatan produktivitas melalui integrasi dapat dicapai tanpa menurunkan *service level* layanan food melampaui batas yang dapat diterima dibandingkan baseline *food-only*?
+> **Sub-RQ 3:** Apakah peningkatan produktivitas melalui integrasi dapat dicapai tanpa menurunkan perlindungan layanan food melampaui batas yang dapat diterima, sekaligus tetap memberikan pengalaman layanan yang layak bagi pelanggan integrated?
 
 Aspek *service level* yang dapat dievaluasi meliputi:
 
@@ -101,10 +101,15 @@ Aspek *service level* yang dapat dievaluasi meliputi:
 - cancellation rate;
 - unfinished-order rate pada akhir horizon simulasi;
 - rata-rata atau median waktu penyelesaian;
-- persentil waktu penyelesaian, misalnya P90 atau P95; dan
-- persentase order yang diselesaikan dalam target waktu tertentu.
+- persentil waktu penyelesaian, terutama P90.
 
 Evaluasi Sub-RQ 3 diarahkan pada pendekatan *non-inferiority*, bukan hanya pada tidak ditemukannya perbedaan yang signifikan secara statistik. Integrasi dinilai tidak menurunkan *service level* apabila penurunannya tidak melebihi batas toleransi praktis yang ditentukan sebelumnya. Nilai batas toleransi tersebut masih perlu ditetapkan berdasarkan literatur, standar layanan, data empiris, atau argumentasi penelitian.
+
+Service level dinilai melalui dua dimensi yang disepakati. Dimensi pertama adalah **food service protection** untuk seluruh permintaan food, dengan KPI utama food completion rate dan P90 food completion time. KPI pendukungnya adalah food cancellation rate, food unfinished rate, mean food completion time, P90 food pickup waiting time, serta mean dan P90 food post-pickup delivery time. Food post-pickup delivery time dihitung dari handover food sampai order tiba di Customer.
+
+Dimensi kedua adalah **integrated customer experience**, dengan KPI utama integrated-order completion rate dan P90 integrated completion time. KPI pendukungnya adalah integrated cancellation rate, integrated unfinished rate, mean integrated completion time, serta mean dan P90 pickup waiting time untuk komponen food dan grocery pada order integrated.
+
+On-time completion rate tidak digunakan karena penelitian tidak memiliki data empiris atau SLA yang dapat digunakan untuk menetapkan target waktu yang defensibel. P90 dipakai untuk menangkap bagian ekor distribusi waktu layanan tanpa menciptakan threshold baru.
 
 ## Kriteria Umum Keberhasilan Integrasi
 
@@ -120,8 +125,8 @@ Ketiga dimensi perlu dinilai secara bersama-sama. Peningkatan satu KPI saja belu
 
 Beberapa hal berikut perlu dibahas sebelum hipotesis dan desain eksperimen difinalisasi:
 
-1. KPI utama dan KPI pendukung untuk Sub-RQ *service level*;
-2. aspek *service level* food yang harus dipertahankan dan batas toleransi *non-inferiority*-nya;
+1. batas toleransi *non-inferiority* untuk food completion rate dan P90 food completion time;
+2. batas kelayakan pengalaman pelanggan integrated;
 3. definisi trade-off emisi yang bermakna secara praktis;
 4. kalibrasi faktor emisi ke satuan fisik CO2e; dan
 5. dasar empiris atau literatur untuk nilai parameter dan batas keputusan.

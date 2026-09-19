@@ -191,6 +191,7 @@ class GridVisualizer:
             "SERVICE & DRIVERS",
             f"Assignment wait      {n(kpi['mean_assignment_wait_ticks']):>8} min",
             f"Delivery service     {n(kpi['mean_delivery_service_ticks']):>8} min",
+            f"P90 completion F / I {n(kpi['p90_food_completion_ticks'])} / {n(kpi['p90_integrated_completion_ticks'])} min",
             f"Ack delay            {n(kpi['mean_acknowledgement_delay_ticks']):>8} min",
             f"Pickup wait F / G    {n(kpi['mean_food_pickup_wait_ticks'])} / {n(kpi['mean_grocery_pickup_wait_ticks'])} min",
             f"Fleet utilization    {n(None if kpi['driver_utilization'] is None else 100 * kpi['driver_utilization']):>8}%",

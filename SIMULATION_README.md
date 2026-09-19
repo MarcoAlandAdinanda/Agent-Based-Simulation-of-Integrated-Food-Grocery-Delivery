@@ -76,7 +76,8 @@ following Store → Restaurant → Customer.
 
 Outputs under `output/experiments` include one scenario per replication;
 `run_summaries.csv`, `paired_differences.csv`, `paired_statistics.csv`,
-`emission_statistics.csv`, `sensitivity_effects.csv`, and `manifest.json`. Each contrast subtracts `p=0`
+`emission_statistics.csv`, `service_level_statistics.csv`,
+`sensitivity_effects.csv`, and `manifest.json`. Each contrast subtracts `p=0`
 at the same replication and food preparation multiplier. Pointwise 95% bootstrap
 intervals resample whole day pairs separately for each condition. Columns include
 `condition_id`, `factor`, all four factor levels, and `baseline_condition_id`.
@@ -184,6 +185,15 @@ persentase perubahan output dan emisi, serta emission-output elasticity. Rasio
 per tambahan output hanya diisi ketika output bersih meningkat. Seluruh angka
 masih menggunakan unit emisi model, bukan kg CO2e yang telah dikalibrasi.
 
+Service level memakai dua dimensi. Food service protection mencakup seluruh
+permintaan food dan menggunakan food completion rate serta P90 completion time
+sebagai KPI utama. Integrated customer experience menggunakan integrated
+completion rate serta P90 integrated completion time. Cancellation, unfinished,
+pickup wait, dan food post-pickup delivery menjadi KPI pendukung. Controller
+merangkum pengalaman integrated lintas replikasi dalam
+`service_level_statistics.csv`. On-time completion rate tidak digunakan karena
+tidak ada target waktu empiris atau SLA yang ditetapkan.
+
 - Assignment waiting: `assigned - created`.
 - Delivery service: `delivered - created`.
 - Acknowledgement delay: `completed - delivered`.
@@ -243,10 +253,10 @@ Ini adalah pencatatan nilai produk yang dibatalkan sebagai KPI agen; tidak ada
 mekanisme pembayar, pembayaran kompensasi, atau refund. KPI tidak mengubah
 revenue/profit. Rumus pajak dan revenue tetap mengikuti asumsi model PDF.
 
-Metadata standalone menggunakan `schema_version: 6`; run dengan shared experiment
-scenario menggunakan skema 7. Manifest controller menggunakan
-`experiment_schema_version: 5`. Perubahan skema ini mencatat KPI produktivitas,
-intensitas dan statistik emisi, serta parameter tarif
+Metadata standalone menggunakan `schema_version: 7`; run dengan shared experiment
+scenario menggunakan skema 8. Manifest controller menggunakan
+`experiment_schema_version: 6`. Perubahan skema ini mencatat KPI produktivitas,
+emisi, service level dua dimensi, serta parameter tarif
 `delivery_minimum_fee`, `delivery_fee_per_km`, dan
 `driver_delivery_fee_share`. Field compensation lama pada order,
 komponen, merchant, dan rekap diganti dengan KPI serta kebijakan

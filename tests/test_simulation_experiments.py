@@ -128,7 +128,7 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertIsNone(before.grocery)
             self.assertIsNotNone(after.grocery)
         self.assertEqual(baseline._metadata()["experiment_scenario"]["sha256"], scenario.sha256)
-        self.assertEqual(baseline._metadata()["schema_version"], 7)
+        self.assertEqual(baseline._metadata()["schema_version"], 8)
 
     def test_preparation_multipliers_and_nearest_store_rules(self):
         scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
@@ -182,6 +182,8 @@ class SharedScenarioTests(unittest.TestCase):
                 statistics = list(csv.DictReader(handle))
             with (output_dir / "emission_statistics.csv").open(newline="", encoding="utf-8") as handle:
                 emission_statistics = list(csv.DictReader(handle))
+            with (output_dir / "service_level_statistics.csv").open(newline="", encoding="utf-8") as handle:
+                service_statistics = list(csv.DictReader(handle))
             manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(len(runs), 4)
             self.assertEqual(len(pairs), 2)
@@ -203,6 +205,13 @@ class SharedScenarioTests(unittest.TestCase):
                 "service_output_change_pct", "total_emission_change_pct",
                 "emission_output_elasticity",
             })
+            self.assertIn("integrated_completion_rate", {row["metric"] for row in service_statistics})
+            self.assertIn("p90_integrated_completion_ticks", {row["metric"] for row in service_statistics})
+            self.assertTrue(all(row["observed_replications"] == "2" for row in service_statistics))
+            self.assertTrue(any(row["metric"] == "food_completion_rate" and
+                                row["primary_metric"] == "True" for row in statistics))
+            self.assertTrue(any(row["metric"] == "p90_food_completion_ticks" and
+                                row["primary_metric"] == "True" for row in statistics))
             for pair in pairs:
                 delta_emission = (float(pair["integrated_total_emission_units"]) -
                                   float(pair["baseline_total_emission_units"]))
