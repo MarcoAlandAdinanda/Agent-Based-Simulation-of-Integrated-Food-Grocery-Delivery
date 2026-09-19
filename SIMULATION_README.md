@@ -117,7 +117,12 @@ Skor ini menentukan arah saja, bukan kilometer yang diakumulasikan.
 Jarak tarif adalah 0,5 kali jumlah Manhattan Restaurant–Customer dan, untuk
 integrated, Manhattan Store–Restaurant. Pickup pertama dari posisi driver tidak
 ditagihkan. Quote dibuat saat order lahir, dengan ongkir
-`9000 + 1000 * max(0, billable_distance_km - 1)` tanpa pembulatan kilometer.
+`max(9000, 2250 * billable_distance_km)` tanpa pembulatan kilometer. Nilai
+Rp9.000 dan Rp2.250/km adalah titik tengah rentang Zona I KP 667/2022 yang
+dipakai sebagai proxy generik jasa sepeda motor berbasis aplikasi, bukan tarif
+resmi GrabFood atau platform tertentu. Seluruh ongkir menjadi revenue bruto
+Driver karena data publik payout delivery spesifik platform tidak tersedia;
+biaya seluruh gerak aktual tetap mengurangi profit Driver.
 Sebaliknya, jarak aktual mencakup seluruh perpindahan yang sudah terjadi,
 termasuk pickup pertama dan perjalanan order yang belum selesai.
 
@@ -220,14 +225,17 @@ Ini adalah pencatatan nilai produk yang dibatalkan sebagai KPI agen; tidak ada
 mekanisme pembayar, pembayaran kompensasi, atau refund. KPI tidak mengubah
 revenue/profit. Rumus pajak dan revenue tetap mengikuti asumsi model PDF.
 
-Metadata menggunakan `schema_version: 2`. Field compensation lama pada order,
+Metadata standalone menggunakan `schema_version: 3`; run dengan shared experiment
+scenario menggunakan skema 4. Perubahan skema ini mencatat parameter tarif baru
+`delivery_minimum_fee`, `delivery_fee_per_km`, dan
+`driver_delivery_fee_share`. Field compensation lama pada order,
 komponen, merchant, dan rekap diganti dengan KPI serta kebijakan
 `cancellation_accounting`; status UNRESOLVED untuk compensation tidak dipakai
 lagi. Hasil simulasi lama tetap tersimpan dengan skema sebelumnya dan tidak
 ditimpa. Konsumen ekspor perlu membaca versi skema dalam `metadata.json`.
 
 Versi skema menyatakan struktur data, bukan baseline jarak. Baseline Manhattan
-tetap menggunakan skema 2 dan kolom yang sama; periksa `policies.matching`,
+tetap menggunakan kolom tabel yang sama; periksa `policies.matching`,
 `policies.billable_distance`, `policies.movement`, serta hash PDF untuk
 membedakan model pada ekspor lama dan baru. Ekspor lama tidak dimigrasikan.
 

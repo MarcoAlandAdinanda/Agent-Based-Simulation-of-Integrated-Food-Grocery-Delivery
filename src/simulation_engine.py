@@ -37,8 +37,8 @@ if __package__:
         NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TIMEOUT,
         DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
-        GROCERY_ITEM_VALUE, DELIVERY_BASE_FEE, DELIVERY_FEE_PER_KM,
-        DELIVERY_BASE_DISTANCE_KM, TAX_RATE, DRIVER_FEE_SHARE,
+        GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
+        TAX_RATE,
         MERCHANT_ADDITION_RATE, MERCHANT_DEDUCTION_RATE,
         MERCHANT_DEDUCTION_MULTIPLIER, MERCHANT_DEDUCTION_DISCOUNT,
     )
@@ -48,8 +48,8 @@ else:
         NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TIMEOUT,
         DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
-        GROCERY_ITEM_VALUE, DELIVERY_BASE_FEE, DELIVERY_FEE_PER_KM,
-        DELIVERY_BASE_DISTANCE_KM, TAX_RATE, DRIVER_FEE_SHARE,
+        GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
+        TAX_RATE,
         MERCHANT_ADDITION_RATE, MERCHANT_DEDUCTION_RATE,
         MERCHANT_DEDUCTION_MULTIPLIER, MERCHANT_DEDUCTION_DISCOUNT,
     )
@@ -689,8 +689,10 @@ class IntegratedDeliveryModel(mesa.Model):
         if store is not None:
             billable_steps += manhattan(store.pos, restaurant.pos)
         order.billable_distance_km = billable_steps * KM_PER_STEP
-        order.delivery_fee = (DELIVERY_BASE_FEE + DELIVERY_FEE_PER_KM
-                              * max(ZERO, order.billable_distance_km - DELIVERY_BASE_DISTANCE_KM))
+        order.delivery_fee = max(
+            DELIVERY_MINIMUM_FEE,
+            DELIVERY_FEE_PER_KM * order.billable_distance_km,
+        )
         item_total = sum(c.item_value for c in order.components)
         order.tax = TAX_RATE * item_total
         order.customer_payment = item_total + order.tax + order.delivery_fee
@@ -705,7 +707,7 @@ class IntegratedDeliveryModel(mesa.Model):
         if order.status != OrderStatus.COMPLETED or order.settled:
             return
         driver = self.drivers_by_id[order.assigned_driver_id]
-        order.driver_revenue = DRIVER_FEE_SHARE * order.delivery_fee
+        order.driver_revenue = order.delivery_fee
         driver.revenue += order.driver_revenue
         merchant_total = ZERO
         for component in order.components:
@@ -919,7 +921,7 @@ class IntegratedDeliveryModel(mesa.Model):
             except PackageNotFoundError:
                 packages[name] = None
         return {
-            "schema_version": 3 if self.experiment_scenario is not None else 2,
+            "schema_version": 4 if self.experiment_scenario is not None else 3,
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed,
@@ -952,11 +954,10 @@ class IntegratedDeliveryModel(mesa.Model):
                 "grocery_item_value_mean_std": GROCERY_ITEM_VALUE,
             },
             "financial_parameters": {
-                "delivery_base_fee": DELIVERY_BASE_FEE,
+                "delivery_minimum_fee": DELIVERY_MINIMUM_FEE,
                 "delivery_fee_per_km": DELIVERY_FEE_PER_KM,
-                "delivery_base_distance_km": DELIVERY_BASE_DISTANCE_KM,
                 "tax_rate": TAX_RATE,
-                "driver_fee_share": DRIVER_FEE_SHARE,
+                "driver_delivery_fee_share": Decimal("1"),
                 "merchant_addition_rate": MERCHANT_ADDITION_RATE,
                 "merchant_deduction_rate": MERCHANT_DEDUCTION_RATE,
                 "merchant_deduction_multiplier": MERCHANT_DEDUCTION_MULTIPLIER,

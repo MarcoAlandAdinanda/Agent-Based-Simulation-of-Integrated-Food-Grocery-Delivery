@@ -149,18 +149,20 @@ $$
 
 **Modeling convention:** draw harga negatif di-clipping menjadi nol sebelum `ceil`. Konvensi ini adalah safeguard implementasi, bukan parameter empiris atau keputusan yang berasal dari data; mekanismenya bukan truncated-normal dengan resampling. Bernoulli(p_I) = 1 menghasilkan I, selain itu F; tidak perlu menyimpan boolean integrasi kedua setelah k_o ditetapkan.
 
-Rumus konseptual tarif terakhir, tanpa pembulatan kilometer tambahan:
+Rumus tarif generik Zona I, tanpa pembulatan kilometer tambahan:
 
 $$
-F_o^{del}=9000+1000\max(0,L_o-1),\quad
+F_o^{del}=\max(9000,2250L_o),\quad
 Tax_o=0.10C_o,\quad P_o=C_o+F_o^{del}+Tax_o.
 $$
 
-`L[o] = TariffDistance(o)` harus disediakan sebagai kebijakan. Untuk F, jarak restaurant → customer adalah 0,5 D(r_o,c_o). Untuk I, inclusion grocery → restaurant belum diputuskan dalam sumber; misalnya pemakaian final leg saja dan pemakaian seluruh rute pickup-ke-customer akan memberi tarif berbeda. Dokumen tidak memilih di antara keduanya. Perjalanan Driver → pickup pertama tidak otomatis menjadi jarak tarif.
+Nilai Rp9.000 dan Rp2.250/km merupakan titik tengah rentang Zona I KP 667/2022 dan dipakai sebagai proxy generik jasa sepeda motor berbasis aplikasi, bukan tarif resmi platform delivery. Untuk F, $L_o=0{,}5D(r_o,c_o)$. Untuk I, $L_o=0{,}5[D(g_o,r_o)+D(r_o,c_o)]$. Perjalanan Driver menuju pickup pertama tidak masuk jarak tarif.
 
 $$
-R_{d,o}=0.8F_o^{del},
+R_{d,o}=F_o^{del},
 $$
+
+Seluruh ongkir menjadi revenue bruto Driver sebagai asumsi netral karena data payout delivery spesifik platform tidak tersedia. Platform tidak mengambil margin langsung dari ongkir pada baseline; biaya gerak aktual tetap mengurangi profit Driver.
 
 $$
 R_{m,o}=(C_{mo}+0.10C_{mo})-(0.1801\times1.11\times C_{mo})(1-0.02),

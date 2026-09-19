@@ -80,7 +80,7 @@ Bagian ini menjelaskan perubahan teknis terhadap contoh pseudocode lama, bukan k
 | CSV demand | Profil 24 jam dengan bobot nonnegatif dan jumlah bobot positif; file/kolom aktual belum tersedia |
 | Pemilihan restaurant/store oleh customer | Kebijakan input harus menghasilkan merchant bertipe sesuai; aturan nearest pada Check Order adalah pilihan Driver terhadap order, bukan aturan pemilihan merchant oleh Customer |
 | Definisi jarak tarif untuk integrated | Fungsi jarak tarif harus dinyatakan sebelum KPI moneter dihitung; belum jelas apakah grocery → restaurant ikut ditagihkan. Jangan otomatis menyamakan dengan seluruh langkah driver |
-| Pembulatan tarif/jarak | Rumus konseptual terakhir dipertahankan tanpa pembulatan kilometer: 9000 + 1000 max(0, L_o − 1). Ini konvensi dokumentasi, bukan keputusan tarif integer-km yang sudah disepakati |
+| Pembulatan tarif/jarak | Gunakan proxy generik Zona I tanpa pembulatan kilometer: max(9000, 2250 L_o). Nilainya adalah titik tengah rentang KP 667/2022, bukan tarif platform tertentu |
 | Mode pembanding/replication | Belum ada algoritma mode kedua atau jumlah replication; paket ini mendokumentasikan satu mode matching yang terakhir disepakati |
 
 Pembagian demand integer dengan largest remainder dan penyebaran sisa merata didefinisikan pada file prosedur sebagai konvensi implementasi yang menjaga total 300. Nilai input terbuka tidak diisi diam-diam. Pseudocode perilaku dapat dijalankan setelah input demand/pemilihan/p_I tersedia; KPI tarif memerlukan definisi jarak tarif tambahan. Kebijakan pembatalan PREPARING telah ditetapkan sebagai KPI unit/nilai produk pada masing-masing merchant, tanpa mekanisme kompensasi/refund atau pembayar.

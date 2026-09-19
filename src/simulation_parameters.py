@@ -43,11 +43,14 @@ GROCERY_ITEM_VALUE = (42491, 29634)
 KM_PER_STEP = Decimal("0.5")
 COST_PER_STEP = Decimal("200")
 EMISSION_PER_STEP = 60
-DELIVERY_BASE_FEE = Decimal("9000")
-DELIVERY_FEE_PER_KM = Decimal("1000")
-DELIVERY_BASE_DISTANCE_KM = Decimal("1")
+# Generic Indonesian Zone I delivery-tariff proxy. KP 667/2022 publishes a
+# Rp8,000--10,000 minimum and Rp2,000--2,500/km range for app-based motorcycle
+# services; the model uses each midpoint rather than claiming a platform tariff.
+DELIVERY_MINIMUM_FEE = Decimal("9000")
+DELIVERY_FEE_PER_KM = Decimal("2250")
 TAX_RATE = Decimal("0.10")
-DRIVER_FEE_SHARE = Decimal("0.8")
+# Public platform-specific delivery payout data are unavailable. The neutral
+# baseline therefore assigns the complete customer delivery fee to the Driver.
 MERCHANT_ADDITION_RATE = Decimal("0.10")
 MERCHANT_DEDUCTION_RATE = Decimal("0.1801")
 MERCHANT_DEDUCTION_MULTIPLIER = Decimal("1.11")

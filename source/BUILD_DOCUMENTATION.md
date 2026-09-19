@@ -2,7 +2,7 @@
 
 The editable source is `Integrated_Food_Grocery_Delivery_Model_Documentation.tex` in this directory. It contains the complete document, native TikZ diagrams, historical review findings, 39-test evidence index, and 28-row traceability matrix. No extracted PDF images or generated include files are required to build it.
 
-The factorial sensitivity edition dated 18 September 2026 extends the controller to a Cartesian product of integration probability, daily food demand and Driver count. It retains within-cell paired statistics and records population levels in the run, pair, interval and manifest outputs. The 13 September and 17 September validation notes are explicitly historical; the current validation note covers the extended controller.
+The current-code edition dated 19 September 2026 documents the implemented paired one-factor-at-a-time controller. It varies integration probability, food and grocery preparation multipliers, and Store-selection policy while holding the supplied daily demand and Driver count fixed across conditions. The 13 and 17 September validation notes are explicitly historical.
 
 The current PDF is compiled directly from the complete English LaTeX source with Tectonic 0.17.0, retaining the original article layout, Latin Modern typography, mathematical notation, tables and native TikZ diagrams. The compiler now runs on this host; the build downloaded missing Latin Modern font resources into the project-local cache. The earlier fallback PDF is preserved as `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_factorial_20260918.pdf`.
 
@@ -74,20 +74,17 @@ Copy-Item -LiteralPath `
     -Destination 'source/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf'
 ```
 
-Rebuilding changes PDF bytes and therefore the SHA-256 stored in metadata for newly constructed models. Existing simulation exports retain their original hash. A rebuild alone does not imply a mechanism change; this edition also changes the distance baseline. Schema 2 describes the unchanged export structure; distance policies and the PDF hash distinguish old and new model runs. Byte-identical PDF builds are not claimed.
+Rebuilding changes PDF bytes and therefore the SHA-256 stored in metadata for newly constructed models. Existing simulation exports retain their original hash. This edition changes the delivery-tariff and payout mechanism and advances engine metadata to standalone schema 3 / paired-scenario schema 4. Distance policies, financial parameters and the PDF hash distinguish old and new model runs. Byte-identical PDF builds are not claimed.
 
-## Current factorial validation (18 September 2026)
+## Current-code validation (19 September 2026)
 
-The complete suite passed **45 tests** (32 engine, six controller, seven
+The complete suite passed **48 tests** (32 engine, nine controller, seven
 headless visualizer) in the existing `abms` environment, with the dependency
-versions recorded below. Acceptance covers positive count validation, exact
-daily totals, fleet size, stable Merchant locations across cells, shared food
-inputs at fixed demand, incompatible-scenario rejection, grid/reference handling,
-within-cell comparisons and Reset at a nondefault population. The small factorial
-test runs 24 models across two demand levels, two fleet levels, three probability
-levels and two independent replications, checking eight saved scenarios and
-factor-specific statistics. This is software validation, not the full research
-experiment with 1350 runs.
+versions recorded below. Controller acceptance covers scenario dimensions,
+shared food inputs and Driver activation, preparation multipliers, all three
+Store-selection rules, deterministic ties, matching food-only baselines,
+paired arithmetic, bootstrap intervals and Reset. This is software validation,
+not the full research experiment with 360 default sensitivity runs.
 
 The native LaTeX build has no compilation warnings, unresolved references or
 overfull boxes. All pages were rendered with PDFium and inspected, including
@@ -117,6 +114,6 @@ no LaTeX warnings, unresolved references, missing glyphs or out-of-page text.
 All 39 test locations and current source/test/input hashes were checked against
 the document. Both PDF backups were verified. After publishing the final PDF,
 the actual/billed-leg export test passed for food-only and integrated orders,
-including schema 2, movement policies and the exact final PDF hash.
+including the current schema versions, movement policies and the exact final PDF hash.
 
 The 17 September paired experiment suite passed **42 tests** in `abms` (the earlier 39 plus three controller tests). A two-replication, three-probability smoke experiment produced six full engine exports, paired results and scenario files. The revised published PDF has 27 A4 pages: one front notice, the 23-page preserved baseline, and three revision pages. All pages were rendered for layout review; the four new pages were inspected at 120 dpi. The native LaTeX source has not been compiled on this host because of the Windows Application Control block.

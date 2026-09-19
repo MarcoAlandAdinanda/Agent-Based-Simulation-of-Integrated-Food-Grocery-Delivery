@@ -131,9 +131,9 @@ FOR t ← 0 TO T - 1 DO
         IF TariffDistance is specified THEN
             L[o] ← TariffDistance(o)
             REQUIRE L[o] >= 0 and L[o] is in km
-            Fee[o] ← 9000 + 1000 * max(0, L[o] - 1)
+            Fee[o] ← max(9000, 2250 * L[o])
             Pay[o] ← C[o] + Fee[o] + Tax[o]
-            RD[o] ← 0.80 * Fee[o]
+            RD[o] ← Fee[o]
         ELSE
             L[o], Fee[o], Pay[o], RD[o] ← UNRESOLVED individually
         END IF

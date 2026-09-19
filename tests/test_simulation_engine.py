@@ -446,7 +446,10 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                     self.assertEqual(Decimal(row["driver_operating_cost"]), Decimal(200))
                     self.assertEqual(int(row["emission_units"]), 60)
                     metadata = json.loads((destination / "metadata.json").read_text())
-                    self.assertEqual(metadata["schema_version"], 2)
+                    self.assertEqual(metadata["schema_version"], 3)
+                    self.assertEqual(metadata["financial_parameters"]["delivery_minimum_fee"], "9000")
+                    self.assertEqual(metadata["financial_parameters"]["delivery_fee_per_km"], "2250")
+                    self.assertEqual(metadata["financial_parameters"]["driver_delivery_fee_share"], "1")
                     self.assertEqual(metadata["policies"]["matching"],
                                      "Manhattan to first merchant, creation tick, order ID")
                     self.assertIn("Manhattan", metadata["policies"]["billable_distance"])
@@ -468,7 +471,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                                  quoted + Decimal(order.first_pickup_moves) * Decimal("0.5"))
 
     def test_billable_legs_quotes_and_exact_settlement(self):
-        for probability, expected_steps in ((0, 5), (1, 7)):
+        for probability, expected_steps, expected_fee in ((0, 10, 11250), (1, 12, 13500)):
             with self.subTest(probability=probability):
                 model = fixture_model(probability)
                 for restaurant in model.restaurants:
@@ -476,9 +479,9 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                 for store in model.stores:
                     model.grid.move_agent(store, (3, 1))
                 with patch.object(model, "_normal_nonnegative_integer", side_effect=[0, 30000, 0, 50000]):
-                    order = fixture_order(model, customer_pos=(4, 3))
+                    order = fixture_order(model, customer_pos=(11, 1))
                 self.assertEqual(order.billable_distance_km, Decimal(expected_steps) * Decimal("0.5"))
-                self.assertEqual(order.delivery_fee, Decimal(10500 if probability == 0 else 11500))
+                self.assertEqual(order.delivery_fee, Decimal(expected_fee))
                 item_total = 30000 if probability == 0 else 80000
                 self.assertEqual(order.customer_payment, Decimal(item_total) * Decimal("1.1") + order.delivery_fee)
                 driver = model.drivers[0]
@@ -487,7 +490,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                 self.assertEqual(driver.revenue, 0)
                 order.status = OrderStatus.COMPLETED
                 model._settle_order(order)
-                self.assertEqual(order.driver_revenue, Decimal("0.8") * order.delivery_fee)
+                self.assertEqual(order.driver_revenue, order.delivery_fee)
                 expected_merchant = sum((Decimal(c.item_value) * Decimal("0.90408722") for c in order.components), Decimal(0))
                 self.assertEqual(sum(c.settled_revenue for c in order.components), expected_merchant)
                 self.assertEqual(order.platform_revenue, order.customer_payment - order.driver_revenue - expected_merchant)
@@ -567,7 +570,7 @@ class CancellationKpiTests(unittest.TestCase):
                         tables[name] = list(reader)
                 summary = json.loads((destination / "summary.json").read_text())
                 metadata = json.loads((destination / "metadata.json").read_text())
-                self.assertEqual(metadata["schema_version"], 2)
+                self.assertEqual(metadata["schema_version"], 3)
                 self.assertNotIn("UNRESOLVED", json.dumps([summary, metadata]))
                 self.assertEqual(summary["run_status"], "PARTIAL")
                 for kind, label, expected_value in (("FOOD", "restaurant", 30000),
