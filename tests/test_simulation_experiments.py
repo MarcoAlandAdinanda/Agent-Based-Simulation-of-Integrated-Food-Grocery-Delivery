@@ -16,11 +16,31 @@ import matplotlib.pyplot as plt
 
 from src.simulation_engine import (IntegratedDeliveryModel, SimulationConfig,
                                    build_experiment_scenario)
-from src.simulation_experiments import METRICS, _read_multipliers, _read_store_selections, main
+from src.simulation_experiments import (METRICS, _apply_holm_correction, _paired_significance,
+                                        _read_multipliers, _read_store_selections, main)
 from src.simulation_visualizer import GridVisualizer
 
 
 class SharedScenarioTests(unittest.TestCase):
+    def test_paired_significance_and_holm_correction(self):
+        normal = _paired_significance([-2, -1, 0, 1, 2, 3, 4, 5])
+        self.assertEqual(normal["normality_test"], "shapiro_wilk")
+        self.assertEqual(normal["significance_test"], "paired_t_test")
+        nonnormal = _paired_significance([0] * 19 + [10])
+        self.assertEqual(nonnormal["significance_test"], "wilcoxon_signed_rank")
+        self.assertEqual(_paired_significance([0, 0, 0])["raw_p_value"], 1.0)
+        self.assertIsNone(_paired_significance([1, 2])["raw_p_value"])
+
+        rows = [
+            {"condition_id": "p_0.5", "primary_metric": True, "raw_p_value": 0.01},
+            {"condition_id": "p_0.5", "primary_metric": True, "raw_p_value": 0.04},
+            {"condition_id": "p_0.5", "primary_metric": False, "raw_p_value": 0.001},
+        ]
+        _apply_holm_correction(rows)
+        self.assertAlmostEqual(rows[0]["adjusted_p_value_holm"], 0.02)
+        self.assertAlmostEqual(rows[1]["adjusted_p_value_holm"], 0.04)
+        self.assertIsNone(rows[2]["adjusted_p_value_holm"])
+
     def test_factorial_scenarios_preserve_merchants_and_validate_dimensions(self):
         small = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
         large = build_experiment_scenario(42, daily_customers=48, num_drivers=4)
@@ -87,21 +107,22 @@ class SharedScenarioTests(unittest.TestCase):
                 baseline = indexed[(pair["replication"], pair["baseline_condition_id"])]
                 treatment = indexed[(pair["replication"], pair["condition_id"])]
                 self.assertEqual(baseline["scenario_sha256"], treatment["scenario_sha256"])
-                self.assertAlmostEqual(float(pair["delta_completion_rate"]),
-                                       float(treatment["completion_rate"]) - float(baseline["completion_rate"]))
+                self.assertAlmostEqual(float(pair["delta_food_completion_rate"]),
+                                       float(treatment["food_completion_rate"]) -
+                                       float(baseline["food_completion_rate"]))
             self.assertEqual(sum(r["primary_comparison"] == "True" for r in pairs), 2)
             self.assertEqual(indexed[("1", "food_0.75")]["food_preparation_multiplier"], "0.75")
             self.assertEqual(indexed[("1", "baseline_food_0.75")]["p_integration"], "0.0")
             effect = next(r for r in effects if r["condition_id"] == "food_0.75"
-                          and r["metric"] == "completion_rate")
+                          and r["metric"] == "food_completion_rate")
             changes = []
             for replication in ("1", "2"):
                 reference = next(r for r in pairs if r["replication"] == replication
                                  and r["condition_id"] == "p_0.44")
                 alternative = next(r for r in pairs if r["replication"] == replication
                                    and r["condition_id"] == "food_0.75")
-                changes.append(float(alternative["delta_completion_rate"]) -
-                               float(reference["delta_completion_rate"]))
+                changes.append(float(alternative["delta_food_completion_rate"]) -
+                               float(reference["delta_food_completion_rate"]))
             self.assertAlmostEqual(float(effect["mean_change_in_delta"]), sum(changes) / 2)
 
     def test_food_inputs_and_driver_order_are_shared_across_policies(self):
@@ -188,6 +209,7 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertEqual(len(runs), 4)
             self.assertEqual(len(pairs), 2)
             self.assertEqual(len(manifest["scenario_records"]), 2)
+            self.assertEqual(manifest["experiment_schema_version"], 8)
             self.assertTrue(all(row["generated_orders"] == "300" for row in runs))
             self.assertTrue(all(row["integrated_orders"] == "0" for row in runs
                                 if row["p_integration"] == "0.0"))
@@ -222,13 +244,20 @@ class SharedScenarioTests(unittest.TestCase):
                 )
                 self.assertAlmostEqual(float(pair["marginal_emission_per_completed_grocery"]),
                                        delta_emission / completed_grocery)
-            self.assertTrue(all(abs(float(row["delta_completion_rate"]) -
-                                    (float(row["integrated_completion_rate"]) -
-                                     float(row["baseline_completion_rate"]))) < 1e-12
+            self.assertTrue(all(abs(float(row["delta_food_completion_rate"]) -
+                                    (float(row["integrated_food_completion_rate"]) -
+                                     float(row["baseline_food_completion_rate"]))) < 1e-12
                                 for row in pairs))
-            completion = next(row for row in statistics if row["metric"] == "completion_rate")
+            completion = next(row for row in statistics if row["metric"] == "food_completion_rate")
             self.assertEqual(completion["observed_pairs"], "2")
             self.assertNotEqual(completion["ci95_lower"], "")
+            self.assertEqual(completion["raw_p_value"], "")
+            paired_metric_names = {row["metric"] for row in statistics}
+            self.assertTrue({"food_completion_rate", "food_cancellation_rate",
+                             "food_unfinished_rate", "mean_food_completion_ticks"}
+                            <= paired_metric_names)
+            self.assertTrue({"completion_rate", "cancellation_rate", "active_rate",
+                             "mean_completion_ticks"}.isdisjoint(paired_metric_names))
 
     def test_visualizer_reset_reuses_shared_scenario(self):
         scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)

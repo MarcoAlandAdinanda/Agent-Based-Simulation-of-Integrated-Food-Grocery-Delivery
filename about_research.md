@@ -93,7 +93,7 @@ Karena baseline hanya melayani food, total emisi pada kondisi integrated dapat m
 
 ### Sub-RQ 3 — Service Level
 
-> **Sub-RQ 3:** Apakah peningkatan produktivitas melalui integrasi dapat dicapai tanpa menurunkan perlindungan layanan food melampaui batas yang dapat diterima, sekaligus tetap memberikan pengalaman layanan yang layak bagi pelanggan integrated?
+> **Sub-RQ 3:** Apakah integrasi menghasilkan perbedaan yang signifikan secara statistik pada *service level* layanan food dibandingkan baseline *food-only*, sekaligus tetap memberikan gambaran pengalaman layanan pelanggan integrated?
 
 Aspek *service level* yang dapat dievaluasi meliputi:
 
@@ -103,9 +103,11 @@ Aspek *service level* yang dapat dievaluasi meliputi:
 - rata-rata atau median waktu penyelesaian;
 - persentil waktu penyelesaian, terutama P90.
 
-Evaluasi Sub-RQ 3 diarahkan pada pendekatan *non-inferiority*, bukan hanya pada tidak ditemukannya perbedaan yang signifikan secara statistik. Integrasi dinilai tidak menurunkan *service level* apabila penurunannya tidak melebihi batas toleransi praktis yang ditentukan sebelumnya. Nilai batas toleransi tersebut masih perlu ditetapkan berdasarkan literatur, standar layanan, data empiris, atau argumentasi penelitian.
+Evaluasi Sub-RQ 3 menggunakan pengujian statistik berpasangan. Setiap hasil skenario integrated dipasangkan dengan baseline *food-only* dari *seed*, permintaan, posisi awal, dan urutan aktivasi Driver yang sama. Untuk setiap KPI dihitung selisih (d_r=Y_{integrated,r}-Y_{food-only,r}), lalu diuji hipotesis dua arah (H_0): pusat selisih sama dengan nol, pada tingkat signifikansi α = 0,05. Uji Shapiro–Wilk diterapkan pada selisih antarpasangan. Jika normalitas tidak ditolak digunakan *paired t-test*; jika ditolak digunakan *Wilcoxon signed-rank test*. Untuk keluarga KPI utama dalam satu kondisi digunakan koreksi Holm. Selain *p-value* mentah dan terkoreksi, hasil melaporkan selisih rata-rata, interval bootstrap 95%, dan *Cohen's* (d_z) jika terdefinisi. Dengan demikian, pengujian ini menilai signifikansi statistik, bukan margin *non-inferiority* atau threshold kelayakan praktis.
 
 Service level dinilai melalui dua dimensi yang disepakati. Dimensi pertama adalah **food service protection** untuk seluruh permintaan food, dengan KPI utama food completion rate dan P90 food completion time. KPI pendukungnya adalah food cancellation rate, food unfinished rate, mean food completion time, P90 food pickup waiting time, serta mean dan P90 food post-pickup delivery time. Food post-pickup delivery time dihitung dari handover food sampai order tiba di Customer.
+
+Pada tabel eksperimen, KPI dimensi ini selalu menggunakan nama eksplisit berawalan `food_`. Alias generik seperti `completion_rate`, `cancellation_rate`, `active_rate`, dan `mean_completion_ticks` tidak digunakan agar populasi pengukuran tetap jelas dan definisinya tidak bergantung pada asumsi bahwa seluruh order selalu mengandung food.
 
 Dimensi kedua adalah **integrated customer experience**, dengan KPI utama integrated-order completion rate dan P90 integrated completion time. KPI pendukungnya adalah integrated cancellation rate, integrated unfinished rate, mean integrated completion time, serta mean dan P90 pickup waiting time untuk komponen food dan grocery pada order integrated.
 
@@ -117,7 +119,7 @@ Secara konseptual, integrasi dinilai memberikan manfaat apabila menghasilkan tra
 
 1. produktivitas operasional meningkat karena sistem dapat memenuhi tambahan kebutuhan grocery;
 2. pertambahan total emisi terkendali dan/atau intensitas emisi per unit layanan menurun; dan
-3. penurunan *service level* layanan food, jika ada, tidak melampaui batas toleransi yang telah ditentukan.
+3. arah, besar, dan signifikansi statistik perubahan *service level* layanan food dilaporkan bersama pengalaman pelanggan integrated.
 
 Ketiga dimensi perlu dinilai secara bersama-sama. Peningkatan satu KPI saja belum cukup untuk menyimpulkan bahwa integrasi memberikan perbaikan sistem secara keseluruhan.
 
@@ -125,8 +127,7 @@ Ketiga dimensi perlu dinilai secara bersama-sama. Peningkatan satu KPI saja belu
 
 Beberapa hal berikut perlu dibahas sebelum hipotesis dan desain eksperimen difinalisasi:
 
-1. batas toleransi *non-inferiority* untuk food completion rate dan P90 food completion time;
-2. batas kelayakan pengalaman pelanggan integrated;
-3. definisi trade-off emisi yang bermakna secara praktis;
-4. kalibrasi faktor emisi ke satuan fisik CO2e; dan
-5. dasar empiris atau literatur untuk nilai parameter dan batas keputusan.
+1. interpretasi substantif atas besar efek untuk KPI utama, terpisah dari keputusan signifikansi statistik;
+2. definisi trade-off emisi yang bermakna secara praktis;
+3. kalibrasi faktor emisi ke satuan fisik CO2e; dan
+4. dasar empiris atau literatur untuk nilai parameter dan interpretasi hasil.

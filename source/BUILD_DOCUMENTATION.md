@@ -78,13 +78,17 @@ Rebuilding changes PDF bytes and therefore the SHA-256 stored in metadata for ne
 
 ## Current-code validation (19 September 2026)
 
-The complete suite passed **48 tests** (32 engine, nine controller, seven
-headless visualizer) in the existing `abms` environment, with the dependency
+The complete suite passed **49 tests** (32 engine, ten controller, seven
+headless visualizer) in the available project environment, with the dependency
 versions recorded below. Controller acceptance covers scenario dimensions,
 shared food inputs and Driver activation, preparation multipliers, all three
 Store-selection rules, deterministic ties, matching food-only baselines,
-paired arithmetic, bootstrap intervals and Reset. This is software validation,
+paired arithmetic, bootstrap intervals, paired test selection, Holm correction
+and Reset. This is software validation,
 not the full research experiment with 360 default sensitivity runs.
+
+The current validation stack is Python 3.12.14, Mesa 3.5.1, NumPy 2.5.2,
+SciPy 1.18.1, pandas 3.0.5 and Matplotlib 3.11.1.
 
 The native LaTeX build has no compilation warnings, unresolved references or
 overfull boxes. All pages were rendered with PDFium and inspected, including

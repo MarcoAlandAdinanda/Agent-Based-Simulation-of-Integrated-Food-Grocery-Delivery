@@ -18,6 +18,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import numpy as np
+from scipy import stats
 
 if __package__:
     from .simulation_engine import (DAILY_CUSTOMERS, DEFAULT_DEMAND_CSV, NUM_DRIVERS, ROOT,
@@ -26,6 +27,7 @@ if __package__:
         DEFAULT_REPLICATIONS, DEFAULT_SEED, P_INTEGRATION, DEFAULT_PROBABILITY_VALUES,
         DEFAULT_PREPARATION_MULTIPLIERS, DEFAULT_STORE_SELECTION_VALUES, BOOTSTRAP_RESAMPLES,
         BOOTSTRAP_QUANTILES, BOOTSTRAP_SEED_BASE, DEFAULT_VISUALIZER_INTERVAL_MS,
+        SIGNIFICANCE_ALPHA,
     )
 else:
     from simulation_engine import (DAILY_CUSTOMERS, DEFAULT_DEMAND_CSV, NUM_DRIVERS, ROOT,
@@ -34,19 +36,21 @@ else:
         DEFAULT_REPLICATIONS, DEFAULT_SEED, P_INTEGRATION, DEFAULT_PROBABILITY_VALUES,
         DEFAULT_PREPARATION_MULTIPLIERS, DEFAULT_STORE_SELECTION_VALUES, BOOTSTRAP_RESAMPLES,
         BOOTSTRAP_QUANTILES, BOOTSTRAP_SEED_BASE, DEFAULT_VISUALIZER_INTERVAL_MS,
+        SIGNIFICANCE_ALPHA,
     )
 
 
 METRICS = (
     "service_units_per_driver_hour", "service_units_per_busy_driver_hour", "service_units_per_km",
-    "food_completion_rate", "p90_food_completion_ticks", "p90_food_pickup_wait_ticks",
+    "food_completion_rate", "food_cancellation_rate", "food_unfinished_rate",
+    "mean_food_completion_ticks", "p90_food_completion_ticks", "p90_food_pickup_wait_ticks",
     "mean_food_post_pickup_delivery_ticks", "p90_food_post_pickup_delivery_ticks",
-    "completion_rate", "mean_completion_ticks", "mean_food_pickup_wait_ticks",
+    "mean_food_pickup_wait_ticks",
     "platform_revenue_per_order", "driver_revenue_per_order",
     "merchant_revenue_per_order", "driver_profit_per_order",
     "emission_intensity_per_service_unit", "total_emission_units",
     "emission_units_per_order", "emission_units_per_completed_order",
-    "cancellation_rate", "active_rate", "driver_utilization", "driver_profit_per_driver",
+    "driver_utilization", "driver_profit_per_driver",
 )
 PRIMARY_METRICS = (
     "service_units_per_driver_hour", "food_completion_rate", "p90_food_completion_ticks",
@@ -84,8 +88,6 @@ def _metric_values(summary: dict, num_drivers: int) -> dict[str, float | None]:
         "mean_food_post_pickup_delivery_ticks": summary["mean_food_post_pickup_delivery_ticks"],
         "p90_food_post_pickup_delivery_ticks": summary["p90_food_post_pickup_delivery_ticks"],
         **{metric: summary[metric] for metric in INTEGRATED_EXPERIENCE_METRICS},
-        "completion_rate": completed / generated,
-        "mean_completion_ticks": summary["mean_completion_total_ticks"],
         "mean_food_pickup_wait_ticks": summary["mean_food_pickup_wait_ticks"],
         "platform_revenue_per_order": float(Decimal(summary["platform_revenue"]) / generated),
         "driver_revenue_per_order": float(Decimal(summary["driver_revenue"]) / generated),
@@ -96,8 +98,6 @@ def _metric_values(summary: dict, num_drivers: int) -> dict[str, float | None]:
         "emission_units_per_order": summary["emission_units"] / generated,
         "emission_units_per_completed_order": (summary["emission_units"] / completed
                                                 if completed else None),
-        "cancellation_rate": summary["cancelled_orders"] / generated,
-        "active_rate": summary["active_orders"] / generated,
         "driver_utilization": summary["driver_utilization"],
         "driver_profit_per_driver": float(Decimal(summary["driver_profit"]) / num_drivers),
     }
@@ -198,6 +198,62 @@ def _bootstrap_interval(differences: list[float], seed: int) -> tuple[float | No
     means = values[indices].mean(axis=1)
     lower, upper = np.quantile(means, BOOTSTRAP_QUANTILES)
     return float(lower), float(upper)
+
+
+def _paired_significance(differences: list[float]) -> dict[str, float | str | bool | None]:
+    """Run two-sided inference on replication-level paired differences."""
+    if len(differences) < 3:
+        return {
+            "normality_test": None, "normality_p_value": None,
+            "significance_test": None, "test_statistic": None, "raw_p_value": None,
+            "cohen_dz": None, "statistically_significant_raw": None,
+        }
+    values = np.asarray(differences, dtype=float)
+    if np.all(values == 0):
+        return {
+            "normality_test": "not_applicable_all_zero", "normality_p_value": None,
+            "significance_test": "all_zero_differences", "test_statistic": 0.0,
+            "raw_p_value": 1.0, "cohen_dz": 0.0,
+            "statistically_significant_raw": False,
+        }
+    normality = stats.shapiro(values)
+    normality_p = float(normality.pvalue)
+    if normality_p >= SIGNIFICANCE_ALPHA:
+        result = stats.ttest_1samp(values, popmean=0.0, alternative="two-sided")
+        test_name = "paired_t_test"
+    else:
+        result = stats.wilcoxon(values, alternative="two-sided", zero_method="wilcox")
+        test_name = "wilcoxon_signed_rank"
+    standard_deviation = float(np.std(values, ddof=1))
+    effect_size = (float(np.mean(values)) / standard_deviation
+                   if standard_deviation > 0 else None)
+    p_value = float(result.pvalue)
+    return {
+        "normality_test": "shapiro_wilk", "normality_p_value": normality_p,
+        "significance_test": test_name, "test_statistic": float(result.statistic),
+        "raw_p_value": p_value, "cohen_dz": effect_size,
+        "statistically_significant_raw": p_value < SIGNIFICANCE_ALPHA,
+    }
+
+
+def _apply_holm_correction(rows: list[dict]) -> None:
+    """Adjust primary-metric p-values within each integrated condition."""
+    by_condition: dict[str, list[dict]] = {}
+    for row in rows:
+        row["holm_family"] = "primary_metrics_within_condition" if row["primary_metric"] else None
+        row["adjusted_p_value_holm"] = None
+        row["statistically_significant_holm"] = None
+        if row["primary_metric"] and row["raw_p_value"] is not None:
+            by_condition.setdefault(row["condition_id"], []).append(row)
+    for family in by_condition.values():
+        ordered = sorted(family, key=lambda row: row["raw_p_value"])
+        running_max = 0.0
+        family_size = len(ordered)
+        for rank, row in enumerate(ordered):
+            adjusted = min(1.0, (family_size - rank) * row["raw_p_value"])
+            running_max = max(running_max, adjusted)
+            row["adjusted_p_value_holm"] = running_max
+            row["statistically_significant_holm"] = running_max < SIGNIFICANCE_ALPHA
 
 
 def _file_sha256(path: Path) -> str:
@@ -334,7 +390,9 @@ def run_experiment(args: argparse.Namespace) -> Path:
                 "observed_pairs": len(differences),
                 "mean_delta": float(np.mean(differences)) if differences else None,
                 "ci95_lower": lower, "ci95_upper": upper,
+                **_paired_significance(differences),
             })
+    _apply_holm_correction(statistical_rows)
     _write_csv(output_dir / "paired_statistics.csv", statistical_rows, list(statistical_rows[0]))
 
     emission_statistical_rows = []
@@ -407,7 +465,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
         _write_csv(output_dir / "sensitivity_effects.csv", sensitivity_rows, list(sensitivity_rows[0]))
 
     manifest = {
-        "experiment_schema_version": 6,
+        "experiment_schema_version": 8,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "baseline_p": 0.0, "integrated_p": args.p_integrated,
         "probabilities": [c["p_integration"] for c in conditions if c["factor"] == "integration_probability"],
@@ -429,7 +487,9 @@ def run_experiment(args: argparse.Namespace) -> Path:
         "statistics": ("integrated minus matching p=0 within each condition and replication; "
                        f"{BOOTSTRAP_RESAMPLES} paired bootstrap resamples, "
                        f"pointwise percentile {100 * (BOOTSTRAP_QUANTILES[1] - BOOTSTRAP_QUANTILES[0]):g}% "
-                       "interval; no pooling across conditions"),
+                       f"interval; two-sided paired significance at alpha={SIGNIFICANCE_ALPHA:g}; "
+                       "Shapiro-Wilk selects paired t-test when normality is not rejected and Wilcoxon "
+                       "signed-rank otherwise; Holm correction across primary metrics within condition"),
         "sensitivity_effects": ("alternative paired delta minus reference paired delta within replication; "
                                 "pointwise paired bootstrap intervals"),
         "emission_statistics": ("paired total-emission change divided by completed grocery or positive net "

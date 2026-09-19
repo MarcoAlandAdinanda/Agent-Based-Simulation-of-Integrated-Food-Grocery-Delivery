@@ -79,7 +79,14 @@ Outputs under `output/experiments` include one scenario per replication;
 `emission_statistics.csv`, `service_level_statistics.csv`,
 `sensitivity_effects.csv`, and `manifest.json`. Each contrast subtracts `p=0`
 at the same replication and food preparation multiplier. Pointwise 95% bootstrap
-intervals resample whole day pairs separately for each condition. Columns include
+intervals resample whole day pairs separately for each condition. `paired_statistics.csv`
+also performs a two-sided paired significance test at `alpha=0.05` on each vector
+of replication-level differences. Shapiro–Wilk selects a paired t-test when
+normality is not rejected and Wilcoxon signed-rank otherwise. Raw p-values are
+reported for all eligible metrics; Holm-adjusted p-values and decisions cover
+the primary-metric family within each condition. At least three observed pairs
+are required for a significance test. The table also reports paired Cohen's
+`d_z` when its standard deviation is nonzero. Columns include
 `condition_id`, `factor`, all four factor levels, and `baseline_condition_id`.
 `sensitivity_effects.csv` subtracts the reference condition's paired delta from
 each alternative condition's paired delta within the same replication. This is
@@ -194,6 +201,14 @@ merangkum pengalaman integrated lintas replikasi dalam
 `service_level_statistics.csv`. On-time completion rate tidak digunakan karena
 tidak ada target waktu empiris atau SLA yang ditetapkan.
 
+Pada keluaran eksperimen, seluruh KPI food memakai nama kanonis berawalan
+`food_`: `food_completion_rate`, `food_cancellation_rate`,
+`food_unfinished_rate`, `mean_food_completion_ticks`, dan
+`p90_food_completion_ticks`. Nama generik lama `completion_rate`,
+`cancellation_rate`, `active_rate`, dan `mean_completion_ticks` tidak lagi
+ditulis ke tabel eksperimen. Perubahan ini menghilangkan alias yang sebelumnya
+bernilai sama hanya karena semua order dalam model mengandung food.
+
 - Assignment waiting: `assigned - created`.
 - Delivery service: `delivered - created`.
 - Acknowledgement delay: `completed - delivered`.
@@ -255,8 +270,11 @@ revenue/profit. Rumus pajak dan revenue tetap mengikuti asumsi model PDF.
 
 Metadata standalone menggunakan `schema_version: 7`; run dengan shared experiment
 scenario menggunakan skema 8. Manifest controller menggunakan
-`experiment_schema_version: 6`. Perubahan skema ini mencatat KPI produktivitas,
-emisi, service level dua dimensi, serta parameter tarif
+`experiment_schema_version: 8`. Versi 8 menambahkan uji signifikansi paired,
+p-value mentah, koreksi Holm, keputusan pada alpha 0,05, dan Cohen's `d_z`.
+Versi 7 menstandarkan nama KPI food pada tabel eksperimen dan menghapus alias
+service-level generik. Perubahan skema sebelumnya
+mencatat KPI produktivitas, emisi, service level dua dimensi, serta parameter tarif
 `delivery_minimum_fee`, `delivery_fee_per_km`, dan
 `driver_delivery_fee_share`. Field compensation lama pada order,
 komponen, merchant, dan rekap diganti dengan KPI serta kebijakan
@@ -308,14 +326,14 @@ python -B -m unittest discover -s tests -p "test_simulation*.py" -v
 ```
 
 Pengujian memakai standard library `unittest`, tidak memerlukan pytest. Stack
-yang diperiksa: Python 3.14.7, Mesa 3.5.1, NumPy 2.5.2, pandas 3.0.5,
+yang diperiksa: Python 3.12.14, Mesa 3.5.1, NumPy 2.5.2, SciPy 1.18.1, pandas 3.0.5,
 Matplotlib 3.11.1. Daftar dependensi yang sama tersedia dalam
 `requirements-simulation.txt`.
 
-Validasi baseline Manhattan pada 13 September 2026: **39 pengujian lulus**
-(32 engine, 7 visualizer headless) dalam environment `abms` dengan versi di atas.
+Validasi historis baseline Manhattan pada 13 September 2026: **39 pengujian lulus**
+(32 engine dan 7 visualizer headless) dalam environment `abms` saat itu.
 Pada 19 September 2026, pengujian engine, controller, dan visualizer berjumlah
-**48 pengujian lulus**.
+**49 pengujian lulus** (32 engine, 10 controller, dan 7 visualizer headless).
 Pemeriksaan seed 42 untuk `p_integration` 0, 0,5, dan 1 masing-masing menghasilkan
 300 order dan 1440 record KPI serta lolos rekonsiliasi status, jarak, dan keuangan.
 Hasil ilustratif lengkap dan bukti pengujian tercantum dalam PDF; bukan target
