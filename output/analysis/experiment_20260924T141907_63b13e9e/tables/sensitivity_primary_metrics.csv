@@ -1,0 +1,41 @@
+condition_id,reference_condition_id,factor,p_integration,food_preparation_multiplier,grocery_preparation_multiplier,store_selection,metric,primary_metric,observed_pairs,mean_change_in_delta,ci95_lower,ci95_upper,metric_label
+p_0.22,p_0.44,integration_probability,0.22,1.0,1.0,uniform,service_units_per_driver_hour,True,30,-0.0393518518518518,-0.0460648148148148,-0.0328703703703703,Service units / driver-hour
+p_0.22,p_0.44,integration_probability,0.22,1.0,1.0,uniform,food_completion_rate,True,30,0.0534444444444444,0.046,0.0612222222222222,Food completion rate
+p_0.22,p_0.44,integration_probability,0.22,1.0,1.0,uniform,p90_food_completion_ticks,True,30,-12.986666666666666,-15.606666666666674,-10.449916666666658,P90 food completion (ticks)
+p_0.22,p_0.44,integration_probability,0.22,1.0,1.0,uniform,platform_revenue_per_order,True,30,-583.061633512,-654.6595131162483,-510.5074843625106,Platform revenue / order (Rp)
+p_0.22,p_0.44,integration_probability,0.22,1.0,1.0,uniform,emission_intensity_per_service_unit,True,30,78.62466744354535,60.01138816756927,97.22697534385853,Emission intensity / service unit
+p_0.66,p_0.44,integration_probability,0.66,1.0,1.0,uniform,service_units_per_driver_hour,True,30,0.0328703703703703,0.0255787037037036,0.0403935185185185,Service units / driver-hour
+p_0.66,p_0.44,integration_probability,0.66,1.0,1.0,uniform,food_completion_rate,True,30,-0.0482222222222222,-0.0536666666666666,-0.0427777777777777,Food completion rate
+p_0.66,p_0.44,integration_probability,0.66,1.0,1.0,uniform,p90_food_completion_ticks,True,30,8.349999999999996,6.219999999999996,10.43675,P90 food completion (ticks)
+p_0.66,p_0.44,integration_probability,0.66,1.0,1.0,uniform,platform_revenue_per_order,True,30,443.05407175607314,369.4837524528216,514.6203372792261,Platform revenue / order (Rp)
+p_0.66,p_0.44,integration_probability,0.66,1.0,1.0,uniform,emission_intensity_per_service_unit,True,30,-55.76441242903429,-70.59287750480827,-42.56891237083935,Emission intensity / service unit
+food_0.75,p_0.44,food_preparation,0.44,0.75,1.0,uniform,service_units_per_driver_hour,True,30,-0.0060185185185185,-0.0119212962962962,-1.4802973661668754e-17,Service units / driver-hour
+food_0.75,p_0.44,food_preparation,0.44,0.75,1.0,uniform,food_completion_rate,True,30,-0.0045555555555555,-0.0091111111111111,0.0002222222222222,Food completion rate
+food_0.75,p_0.44,food_preparation,0.44,0.75,1.0,uniform,p90_food_completion_ticks,True,30,-0.6533333333333312,-2.063416666666668,0.7266666666666708,P90 food completion (ticks)
+food_0.75,p_0.44,food_preparation,0.44,0.75,1.0,uniform,platform_revenue_per_order,True,30,-61.011944745673375,-111.98145748587092,-6.328997121583494,Platform revenue / order (Rp)
+food_0.75,p_0.44,food_preparation,0.44,0.75,1.0,uniform,emission_intensity_per_service_unit,True,30,8.498266583474825,-4.79313943275958,22.38985374815251,Emission intensity / service unit
+food_1.25,p_0.44,food_preparation,0.44,1.25,1.0,uniform,service_units_per_driver_hour,True,30,-0.0011574074074074,-0.0079861111111111,0.0054398148148148,Service units / driver-hour
+food_1.25,p_0.44,food_preparation,0.44,1.25,1.0,uniform,food_completion_rate,True,30,0.0021111111111111,-0.0035555555555555,0.0076666666666666,Food completion rate
+food_1.25,p_0.44,food_preparation,0.44,1.25,1.0,uniform,p90_food_completion_ticks,True,30,-0.8966666666666697,-2.593333333333335,0.7801666666666627,P90 food completion (ticks)
+food_1.25,p_0.44,food_preparation,0.44,1.25,1.0,uniform,platform_revenue_per_order,True,30,-11.943039066919969,-86.07897574606062,56.16680039370462,Platform revenue / order (Rp)
+food_1.25,p_0.44,food_preparation,0.44,1.25,1.0,uniform,emission_intensity_per_service_unit,True,30,6.4112448274058425,-11.143113010786484,25.50457419888686,Emission intensity / service unit
+grocery_0.75,p_0.44,grocery_preparation,0.44,1.0,0.75,uniform,service_units_per_driver_hour,True,30,0.0170138888888888,0.0116898148148148,0.0224537037037037,Service units / driver-hour
+grocery_0.75,p_0.44,grocery_preparation,0.44,1.0,0.75,uniform,food_completion_rate,True,30,0.0116666666666666,0.0066666666666666,0.0165555555555555,Food completion rate
+grocery_0.75,p_0.44,grocery_preparation,0.44,1.0,0.75,uniform,p90_food_completion_ticks,True,30,-4.0600000000000005,-5.763416666666668,-2.126583333333337,P90 food completion (ticks)
+grocery_0.75,p_0.44,grocery_preparation,0.44,1.0,0.75,uniform,platform_revenue_per_order,True,30,173.3749279988999,118.32940794938712,227.66289942699737,Platform revenue / order (Rp)
+grocery_0.75,p_0.44,grocery_preparation,0.44,1.0,0.75,uniform,emission_intensity_per_service_unit,True,30,1.7592301645410164,-11.21670963610026,14.025654336131456,Emission intensity / service unit
+grocery_1.25,p_0.44,grocery_preparation,0.44,1.0,1.25,uniform,service_units_per_driver_hour,True,30,-0.0258101851851851,-0.0320601851851851,-0.0195601851851851,Service units / driver-hour
+grocery_1.25,p_0.44,grocery_preparation,0.44,1.0,1.25,uniform,food_completion_rate,True,30,-0.0183333333333333,-0.0229999999999999,-0.0136666666666666,Food completion rate
+grocery_1.25,p_0.44,grocery_preparation,0.44,1.0,1.25,uniform,p90_food_completion_ticks,True,30,7.64666666666666,5.939999999999992,9.430083333333329,P90 food completion (ticks)
+grocery_1.25,p_0.44,grocery_preparation,0.44,1.0,1.25,uniform,platform_revenue_per_order,True,30,-244.50165007419335,-301.89819547949025,-186.8989832217626,Platform revenue / order (Rp)
+grocery_1.25,p_0.44,grocery_preparation,0.44,1.0,1.25,uniform,emission_intensity_per_service_unit,True,30,15.013915837310584,0.7773031749748512,29.008038021351243,Emission intensity / service unit
+store_nearest_restaurant,p_0.44,store_selection,0.44,1.0,1.0,nearest_restaurant,service_units_per_driver_hour,True,30,0.092824074074074,0.0846035879629629,0.1010416666666666,Service units / driver-hour
+store_nearest_restaurant,p_0.44,store_selection,0.44,1.0,1.0,nearest_restaurant,food_completion_rate,True,30,0.0607777777777777,0.0558888888888888,0.0658888888888889,Food completion rate
+store_nearest_restaurant,p_0.44,store_selection,0.44,1.0,1.0,nearest_restaurant,p90_food_completion_ticks,True,30,-21.64,-24.016666666666666,-19.259916666666676,P90 food completion (ticks)
+store_nearest_restaurant,p_0.44,store_selection,0.44,1.0,1.0,nearest_restaurant,platform_revenue_per_order,True,30,389.7013323668,313.86705778489915,460.9794908228771,Platform revenue / order (Rp)
+store_nearest_restaurant,p_0.44,store_selection,0.44,1.0,1.0,nearest_restaurant,emission_intensity_per_service_unit,True,30,-231.30622780426225,-249.81370256206387,-212.5209962824896,Emission intensity / service unit
+store_nearest_customer,p_0.44,store_selection,0.44,1.0,1.0,nearest_customer,service_units_per_driver_hour,True,30,0.0075231481481481,-0.0011574074074074,0.0158564814814814,Service units / driver-hour
+store_nearest_customer,p_0.44,store_selection,0.44,1.0,1.0,nearest_customer,food_completion_rate,True,30,0.0031111111111111,-0.0027777777777777,0.0088888888888889,Food completion rate
+store_nearest_customer,p_0.44,store_selection,0.44,1.0,1.0,nearest_customer,p90_food_completion_ticks,True,30,4.153333333333333,1.9666666666666692,6.503416666666668,P90 food completion (ticks)
+store_nearest_customer,p_0.44,store_selection,0.44,1.0,1.0,nearest_customer,platform_revenue_per_order,True,30,44.311211638046736,-44.68931141814148,132.49292518398514,Platform revenue / order (Rp)
+store_nearest_customer,p_0.44,store_selection,0.44,1.0,1.0,nearest_customer,emission_intensity_per_service_unit,True,30,-20.583749942449916,-40.50730109119041,0.2991749101364722,Emission intensity / service unit

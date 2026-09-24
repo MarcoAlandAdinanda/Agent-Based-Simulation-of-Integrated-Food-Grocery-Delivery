@@ -1,0 +1,11 @@
+check,passed
+manifest_replications_is_30,True
+manifest_model_runs_match,True
+run_summary_row_count_match,True
+all_replications_present,True
+all_conditions_present,True
+one_run_per_replication_condition,True
+paired_rows_have_30_pairs,True
+sensitivity_rows_have_30_pairs,True
+confidence_intervals_ordered,True
+rates_within_zero_one,True

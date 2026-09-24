@@ -1,0 +1,10 @@
+metric,observed_replications,mean_value,ci95_lower,ci95_upper,metric_label
+integrated_completion_rate,30,0.4828679301519232,0.4686537876806455,0.4970779283895085,Integrated completion rate
+p90_integrated_completion_ticks,30,143.95666666666668,140.85325,147.13000000000002,P90 integrated completion (ticks)
+integrated_cancellation_rate,30,0.4800285675089337,0.4651574994883052,0.4940820524054925,Integrated cancellation rate
+integrated_unfinished_rate,30,0.0371035023391432,0.031579325881359,0.042963316367075,Integrated unfinished rate
+mean_integrated_completion_ticks,30,107.855166131829,106.2204432191479,109.54704265117624,Mean integrated completion (ticks)
+mean_integrated_food_pickup_wait_ticks,30,0.0,0.0,0.0,Mean Integrated Food Pickup Wait Ticks
+p90_integrated_food_pickup_wait_ticks,30,0.0,0.0,0.0,P90 Integrated Food Pickup Wait Ticks
+mean_integrated_grocery_pickup_wait_ticks,30,10.514740199707598,9.934486719144475,11.105753615276797,Mean Integrated Grocery Pickup Wait Ticks
+p90_integrated_grocery_pickup_wait_ticks,30,30.500000000000004,28.89333333333333,32.166666666666664,P90 Integrated Grocery Pickup Wait Ticks

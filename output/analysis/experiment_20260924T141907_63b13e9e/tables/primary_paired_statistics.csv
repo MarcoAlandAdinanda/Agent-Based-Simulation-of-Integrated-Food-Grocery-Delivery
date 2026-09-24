@@ -1,0 +1,6 @@
+metric,observed_pairs,mean_delta,ci95_lower,ci95_upper,significance_test,adjusted_p_value_holm,cohen_dz,statistically_significant_holm,metric_label
+service_units_per_driver_hour,30,0.0935185185185185,0.0841435185185185,0.1034722222222222,paired_t_test,2.803309905587235e-17,3.3722432311693806,True,Service units / driver-hour
+food_completion_rate,30,-0.1165555555555555,-0.1227777777777777,-0.1102222222222222,paired_t_test,5.949124880459205e-25,-6.587961672675335,True,Food completion rate
+p90_food_completion_ticks,30,34.17666666666667,31.686583333333346,36.72341666666667,paired_t_test,4.90555411049357e-21,4.744150739768943,True,P90 food completion (ticks)
+platform_revenue_per_order,30,1297.2460475153798,1197.746816906499,1399.9745147524925,paired_t_test,1.7164111488112425e-20,4.4882964739396005,True,Platform revenue / order (Rp)
+emission_intensity_per_service_unit,30,-207.7013930349081,-231.35031427113665,-184.15763111259503,paired_t_test,1.2280155819330775e-16,-3.1082889019719984,True,Emission intensity / service unit
