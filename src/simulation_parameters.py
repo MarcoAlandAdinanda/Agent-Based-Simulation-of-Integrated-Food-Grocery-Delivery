@@ -25,6 +25,7 @@ HORIZON = 1440
 TICKS_PER_HOUR = 60
 TIMEOUT = 23
 DEFAULT_SEED = 42
+# Reference integration probability: average obtained from the primary survey.
 P_INTEGRATION: float | None = 0.44
 
 # Food: Normal(mean, standard deviation) fitted to positive values of
@@ -43,8 +44,8 @@ GROCERY_ITEM_VALUE = (42491, 29634)
 # Distance, operating cost, emissions, and billing.
 KM_PER_STEP = Decimal("0.5")
 COST_PER_STEP = Decimal("200")
-# Assumed motorcycle emission factor: 60 g CO2/km. Because one grid
-# movement represents 0.5 km, each actual movement emits 30 g CO2.
+# Scenario assumption for a low-carbon motorcycle: 60 g CO2/km. Because one
+# grid movement represents 0.5 km, each actual movement emits 30 g CO2.
 EMISSION_PER_STEP = 30
 # Generic Indonesian Zone I delivery-tariff proxy. KP 667/2022 publishes a
 # Rp8,000--10,000 minimum and Rp2,000--2,500/km range for app-based motorcycle
@@ -65,7 +66,9 @@ DRIVER_DELIVERY_FEE_SHARE = Decimal("1") - DRIVER_PLATFORM_SHARE
 # proceeds (item value plus modeled tax). It is not an official Grab tariff.
 MERCHANT_PLATFORM_SHARE = Decimal("0.1781025272727272727272727273")
 
-# Paired experiment defaults. For paired comparisons P_INTEGRATION must be > 0.
+# Paired experiment defaults. These baseline values and sensitivity grids were
+# confirmed for the final experiment design. For paired comparisons,
+# P_INTEGRATION must be > 0.
 DEFAULT_REPLICATIONS = 30
 DEFAULT_PROBABILITY_VALUES = "0.22,0.44,0.66"
 DEFAULT_PREPARATION_MULTIPLIERS = "0.75,1,1.25"

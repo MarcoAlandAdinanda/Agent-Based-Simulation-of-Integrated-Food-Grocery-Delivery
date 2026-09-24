@@ -91,13 +91,15 @@ untuk tambahan emisi per tambahan output layanan bersih. \(ME_S\) hanya diinterp
 
 Karena baseline hanya melayani food, total emisi pada kondisi integrated dapat meningkat akibat bertambahnya output layanan. Oleh sebab itu, klaim lingkungan membedakan perubahan total emisi dari perubahan intensitas emisi. Penurunan intensitas emisi menunjukkan pemanfaatan operasi yang lebih efisien, tetapi tidak selalu berarti total emisi absolut menurun. Interpretasi trade-off tersebut dibahas setelah hasil eksperimen tersedia dan tidak dijadikan threshold keberhasilan yang ditetapkan sebelumnya.
 
-Emisi perjalanan dikalibrasi menggunakan asumsi faktor emisi motor 60 g CO2/km. Dengan kecepatan representatif 30 km/jam, satu menit perjalanan setara dengan 0,5 km. Karena satu tick adalah satu menit dan paling banyak menghasilkan satu perpindahan grid, satu perpindahan grid merepresentasikan 0,5 km. Oleh karena itu:
+Emisi perjalanan dihitung menggunakan asumsi skenario motor rendah karbon dengan faktor emisi 60 g CO2/km. Nilai ini adalah asumsi penelitian, bukan hasil pengukuran kendaraan dalam penelitian. Dengan kecepatan representatif 30 km/jam, satu menit perjalanan setara dengan 0,5 km. Karena satu tick adalah satu menit dan paling banyak menghasilkan satu perpindahan grid, satu perpindahan grid merepresentasikan 0,5 km. Oleh karena itu:
 
 \[
 E_{grid}=60\ \text{g CO}_2/\text{km}\times0{,}5\ \text{km/grid}=30\ \text{g CO}_2/\text{grid}.
 \]
 
 Tick tanpa perpindahan tidak menambah emisi.
+
+Probabilitas integrasi referensi \(p=0{,}44\) berasal dari nilai rata-rata data survei primer. Nilai 0,22 dan 0,66 digunakan sebagai level sensitivitas di sekitar kondisi referensi dan bukan sebagai estimasi tambahan dari populasi.
 
 ### Sub-RQ 3 — Service Level
 
@@ -135,4 +137,6 @@ Ketiga dimensi perlu dinilai secara bersama-sama. Peningkatan satu KPI saja belu
 
 Desain eksperimen dan hipotesis statistik tidak mensyaratkan threshold besar efek yang ditentukan peneliti. Keputusan apakah besar efek cukup bermakna untuk implementasi merupakan ranah decision maker setelah membaca hasil penelitian. Pembahasan hasil akan tetap menjelaskan besar dan arah efek, ketidakpastian statistik, serta trade-off antar-KPI tanpa menetapkan keputusan implementasi.
 
-Hal yang masih perlu diperkuat adalah dasar empiris atau literatur untuk parameter yang belum bersumber langsung dari data. Interpretasi trade-off emisi akan disusun secara terpisah pada bagian hasil dan pembahasan setelah keluaran eksperimen tersedia.
+Parameter baseline final yang telah dikonfirmasi mencakup persiapan grocery Normal(31, 19) menit, nilai grocery Normal(Rp42.491, Rp29.634), 15 grocery store, 300 order per hari, 12 Driver, 50 Restaurant, timeout 23 menit, sensitivitas durasi ±25%, dan pemilihan store uniform sebagai kondisi referensi. Parameter tersebut perlu dibedakan dalam pelaporan antara yang berasal dari data dan yang merupakan asumsi skenario.
+
+Interpretasi trade-off emisi akan disusun secara terpisah pada bagian hasil dan pembahasan setelah keluaran eksperimen tersedia.

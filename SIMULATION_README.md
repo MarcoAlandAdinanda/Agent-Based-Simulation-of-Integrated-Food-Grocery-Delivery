@@ -18,7 +18,8 @@ python -B src/simulation_engine.py --p-integration 0.5
 python -B src/simulation_visualizer.py --p-integration 0.5
 ```
 
-`0.5` di atas hanya contoh input eksperimen. Secara bawaan `P_INTEGRATION = 0.44`
+`0.5` di atas hanya contoh input eksperimen. Secara bawaan `P_INTEGRATION = 0.44`,
+yang berasal dari nilai rata-rata data survei primer,
 di `src/simulation_parameters.py`; argumen CLI dapat menggantinya. Jika nilainya
 diubah menjadi `None`, `--p-integration` menjadi wajib. Gunakan `0` untuk food-only atau `1` untuk seluruh order
 integrated. Setiap order tetap mengandung food, dan tidak ada demand grocery
@@ -77,7 +78,12 @@ following Store → Restaurant → Customer.
 Outputs under `output/experiments` include one scenario per replication;
 `run_summaries.csv`, `paired_differences.csv`, `paired_statistics.csv`,
 `emission_statistics.csv`, `service_level_statistics.csv`,
-`sensitivity_effects.csv`, and `manifest.json`. Each contrast subtracts `p=0`
+`sensitivity_effects.csv`, `manifest.json`, and `experiment.log`. The log records
+the experiment configuration, seed and scenario progress, the start and final
+KPI summary of every condition, failures with a traceback, completion of every
+replication, and final output location. Detailed per-tick and per-agent audit
+data remain in the CSV exports rather than being duplicated into the text log.
+Each contrast subtracts `p=0`
 at the same replication and food preparation multiplier. Pointwise 95% bootstrap
 intervals resample whole day pairs separately for each condition. `paired_statistics.csv`
 also performs a two-sided paired significance test at `alpha=0.05` on each vector
@@ -190,7 +196,8 @@ emisi dibagi `completed_service_units`. Total emisi tetap tersedia sebagai
 emisi per completed grocery, tambahan emisi per tambahan output layanan bersih,
 persentase perubahan output dan emisi, serta emission-output elasticity. Rasio
 per tambahan output hanya diisi ketika output bersih meningkat. Seluruh angka
-menggunakan gram CO2 berdasarkan asumsi faktor emisi motor 60 g CO2/km.
+menggunakan gram CO2 berdasarkan asumsi skenario motor rendah karbon dengan
+faktor emisi 60 g CO2/km; nilai ini bukan hasil pengukuran kendaraan penelitian.
 
 Service level memakai dua dimensi. Food service protection mencakup seluruh
 permintaan food dan menggunakan food completion rate serta P90 completion time

@@ -10,6 +10,7 @@ import argparse
 import csv
 import hashlib
 import json
+import logging
 import math
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -68,6 +69,36 @@ INTEGRATED_EXPERIENCE_METRICS = (
     "p90_integrated_food_pickup_wait_ticks", "mean_integrated_grocery_pickup_wait_ticks",
     "p90_integrated_grocery_pickup_wait_ticks",
 )
+
+
+class _ImmediateFileHandler(logging.Handler):
+    """Append one formatted record at a time without retaining a Windows file lock."""
+
+    def __init__(self, path: Path):
+        super().__init__()
+        self.path = path
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(self.format(record) + "\n")
+        except Exception:
+            self.handleError(record)
+
+
+def _build_run_logger(output_dir: Path) -> logging.Logger:
+    """Create an experiment-local, immediately flushed audit log."""
+    logger = logging.getLogger(f"simulation_experiment.{output_dir.name}.{id(output_dir)}")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    handler = _ImmediateFileHandler(output_dir / "experiment.log")
+    formatter = logging.Formatter(
+        "%(asctime)sZ %(levelname)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%S"
+    )
+    formatter.converter = __import__("time").gmtime
+    handler.setFormatter(formatter)
+    logger.addHandler(handler)
+    return logger
 
 
 def _metric_values(summary: dict, num_drivers: int) -> dict[str, float | None]:
@@ -281,6 +312,15 @@ def run_experiment(args: argparse.Namespace) -> Path:
     runs_dir = output_dir / "runs"
     scenarios_dir.mkdir()
     runs_dir.mkdir()
+    logger = _build_run_logger(output_dir)
+    logger.info(
+        "experiment_started output_dir=%s replications=%d conditions=%d model_runs=%d "
+        "seed_start=%d daily_customers=%d num_drivers=%d p_integrated=%g sensitivity=%s "
+        "summary_only=%s demand_csv=%s demand_sha256=%s",
+        output_dir, args.replications, len(conditions), args.replications * len(conditions),
+        args.seed_start, args.daily_customers, args.num_drivers, args.p_integrated,
+        args.sensitivity, args.summary_only, demand_csv, _file_sha256(demand_csv),
+    )
 
     raw_rows: list[dict] = []
     pair_rows: list[dict] = []
@@ -288,7 +328,12 @@ def run_experiment(args: argparse.Namespace) -> Path:
     visualize_scenario = None
     for replication in range(1, args.replications + 1):
         seed = args.seed_start + replication - 1
-        scenario = build_experiment_scenario(seed, demand_csv, args.daily_customers, args.num_drivers)
+        logger.info("replication_started replication=%d seed=%d", replication, seed)
+        try:
+            scenario = build_experiment_scenario(seed, demand_csv, args.daily_customers, args.num_drivers)
+        except Exception:
+            logger.exception("scenario_failed replication=%d seed=%d", replication, seed)
+            raise
         scenario_name = f"rep_{replication:03d}"
         scenario_path = scenarios_dir / f"{scenario_name}.json"
         scenario_path.write_text(json.dumps(asdict(scenario), indent=2) + "\n", encoding="utf-8")
@@ -299,16 +344,30 @@ def run_experiment(args: argparse.Namespace) -> Path:
             visualize_scenario = scenario
         by_condition = {}
         for condition in conditions:
+            logger.info(
+                "condition_started replication=%d seed=%d condition_id=%s factor=%s "
+                "p_integration=%g food_multiplier=%g grocery_multiplier=%g store_selection=%s",
+                replication, seed, condition["condition_id"], condition["factor"],
+                condition["p_integration"], condition["food_preparation_multiplier"],
+                condition["grocery_preparation_multiplier"], condition["store_selection"],
+            )
             config = SimulationConfig(condition["p_integration"], seed, demand_csv,
                                       args.daily_customers, args.num_drivers,
                                       condition["food_preparation_multiplier"],
                                       condition["grocery_preparation_multiplier"], condition["store_selection"])
-            model = IntegratedDeliveryModel(config, scenario=scenario)
-            summary = model.run()
-            if args.summary_only:
-                run_path = None
-            else:
-                run_path = model.export_results(runs_dir / scenario_name / condition["condition_id"])
+            try:
+                model = IntegratedDeliveryModel(config, scenario=scenario)
+                summary = model.run()
+                if args.summary_only:
+                    run_path = None
+                else:
+                    run_path = model.export_results(runs_dir / scenario_name / condition["condition_id"])
+            except Exception:
+                logger.exception(
+                    "condition_failed replication=%d seed=%d condition_id=%s",
+                    replication, seed, condition["condition_id"],
+                )
+                raise
             metrics = _metric_values(summary, args.num_drivers)
             row = {"replication": replication, "seed": seed, "scenario_sha256": scenario.sha256,
                    "daily_customers": args.daily_customers, "num_drivers": args.num_drivers, **condition,
@@ -325,6 +384,17 @@ def run_experiment(args: argparse.Namespace) -> Path:
             row["observed_food_pickup_wait_ticks_count"] = summary["observed_food_pickup_wait_ticks_count"]
             raw_rows.append(row)
             by_condition[condition["condition_id"]] = row
+            logger.info(
+                "condition_completed replication=%d seed=%d condition_id=%s generated=%d "
+                "integrated=%d completed=%d cancelled=%d unfinished=%d service_units=%d "
+                "productivity=%s emission_g_co2=%s emission_intensity=%s run_dir=%s",
+                replication, seed, condition["condition_id"], summary["generated_orders"],
+                summary["integrated_orders"], summary["completed_orders"],
+                summary["cancelled_orders"], summary["active_orders"],
+                summary["completed_service_units"], summary["service_units_per_driver_hour"],
+                summary["emission_units"], summary["emission_intensity_per_service_unit"],
+                str(run_path.relative_to(output_dir)) if run_path else "summary-only",
+            )
         for condition in conditions:
             if condition["p_integration"] == 0:
                 continue
@@ -367,6 +437,12 @@ def run_experiment(args: argparse.Namespace) -> Path:
         print(f"Replication {replication}/{args.replications}: seed {seed}, "
               f"p=0 completed {by_condition['baseline']['completed_orders']}, "
               f"p={args.p_integrated:g} completed {by_condition[f'p_{args.p_integrated:g}']['completed_orders']}")
+        logger.info(
+            "replication_completed replication=%d seed=%d baseline_completed=%d "
+            "reference_integrated_completed=%d",
+            replication, seed, by_condition["baseline"]["completed_orders"],
+            by_condition[f"p_{args.p_integrated:g}"]["completed_orders"],
+        )
 
     raw_columns = list(raw_rows[0])
     pair_columns = list(pair_rows[0])
@@ -481,6 +557,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
         "controller_sha256": _file_sha256(Path(__file__)),
         "parameters_sha256": _file_sha256(Path(__file__).with_name("simulation_parameters.py")),
         "scenario_records": scenario_records,
+        "experiment_log": "experiment.log",
         "primary_metrics": list(PRIMARY_METRICS),
         "emission_pair_metrics": list(EMISSION_PAIR_METRICS),
         "integrated_experience_metrics": list(INTEGRATED_EXPERIENCE_METRICS),
@@ -505,6 +582,12 @@ def run_experiment(args: argparse.Namespace) -> Path:
                            "store-restaurant-customer."),
     }
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    logger.info(
+        "experiment_completed model_runs=%d scenarios=%d output_dir=%s",
+        len(raw_rows), len(scenario_records), output_dir,
+    )
+    for handler in logger.handlers:
+        handler.flush()
 
     if visualize_scenario is not None:
         if __package__:

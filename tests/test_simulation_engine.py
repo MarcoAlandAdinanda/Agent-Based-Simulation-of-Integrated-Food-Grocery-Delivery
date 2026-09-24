@@ -396,7 +396,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
         self.assertEqual(order.first_pickup_moves, 7)
         self.assertEqual(model._driver_row(driver)["travel_distance_km"], Decimal("3.5"))
         self.assertEqual(model._driver_row(driver)["operating_cost"], Decimal(1400))
-        self.assertEqual(model._driver_row(driver)["emission_units"], 420)
+        self.assertEqual(model._driver_row(driver)["emission_units"], 210)
         # Unlike Manhattan score plus tuple tie-breaking, Euclidean favors x here.
         model.grid.move_agent(driver, (0, 0))
         model.grid.move_agent(merchant, (4, 3))
@@ -444,7 +444,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                     self.assertEqual(Decimal(row["travel_distance_km"]), Decimal("0.5"))
                     self.assertEqual(Decimal(row["billable_distance_km"]), quoted)
                     self.assertEqual(Decimal(row["driver_operating_cost"]), Decimal(200))
-                    self.assertEqual(int(row["emission_units"]), 60)
+                    self.assertEqual(int(row["emission_units"]), 30)
                     metadata = json.loads((destination / "metadata.json").read_text())
                     self.assertEqual(metadata["schema_version"], 7)
                     self.assertEqual(metadata["financial_parameters"]["delivery_minimum_fee"], "9000")

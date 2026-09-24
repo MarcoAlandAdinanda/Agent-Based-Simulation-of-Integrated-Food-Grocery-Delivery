@@ -206,10 +206,16 @@ class SharedScenarioTests(unittest.TestCase):
             with (output_dir / "service_level_statistics.csv").open(newline="", encoding="utf-8") as handle:
                 service_statistics = list(csv.DictReader(handle))
             manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
+            experiment_log = (output_dir / "experiment.log").read_text(encoding="utf-8")
             self.assertEqual(len(runs), 4)
             self.assertEqual(len(pairs), 2)
             self.assertEqual(len(manifest["scenario_records"]), 2)
             self.assertEqual(manifest["experiment_schema_version"], 8)
+            self.assertEqual(manifest["experiment_log"], "experiment.log")
+            self.assertIn("experiment_started", experiment_log)
+            self.assertIn("condition_completed", experiment_log)
+            self.assertIn("replication_completed", experiment_log)
+            self.assertIn("experiment_completed", experiment_log)
             self.assertTrue(all(row["generated_orders"] == "300" for row in runs))
             self.assertTrue(all(row["integrated_orders"] == "0" for row in runs
                                 if row["p_integration"] == "0.0"))

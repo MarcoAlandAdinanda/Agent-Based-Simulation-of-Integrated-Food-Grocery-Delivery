@@ -1,0 +1,339 @@
+{
+  "experiment_schema_version": 8,
+  "created_at_utc": "2026-09-24T14:57:43.858333+00:00",
+  "baseline_p": 0.0,
+  "integrated_p": 0.44,
+  "probabilities": [
+    0.22,
+    0.44,
+    0.66
+  ],
+  "sensitivity": true,
+  "conditions": [
+    {
+      "condition_id": "baseline",
+      "factor": "baseline",
+      "p_integration": 0.0,
+      "food_preparation_multiplier": 1.0,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "baseline_food_0.75",
+      "factor": "baseline",
+      "p_integration": 0.0,
+      "food_preparation_multiplier": 0.75,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "baseline_food_1.25",
+      "factor": "baseline",
+      "p_integration": 0.0,
+      "food_preparation_multiplier": 1.25,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "p_0.22",
+      "factor": "integration_probability",
+      "p_integration": 0.22,
+      "food_preparation_multiplier": 1.0,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "p_0.44",
+      "factor": "integration_probability",
+      "p_integration": 0.44,
+      "food_preparation_multiplier": 1.0,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "p_0.66",
+      "factor": "integration_probability",
+      "p_integration": 0.66,
+      "food_preparation_multiplier": 1.0,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "food_0.75",
+      "factor": "food_preparation",
+      "p_integration": 0.44,
+      "food_preparation_multiplier": 0.75,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "food_1.25",
+      "factor": "food_preparation",
+      "p_integration": 0.44,
+      "food_preparation_multiplier": 1.25,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "grocery_0.75",
+      "factor": "grocery_preparation",
+      "p_integration": 0.44,
+      "food_preparation_multiplier": 1.0,
+      "grocery_preparation_multiplier": 0.75,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "grocery_1.25",
+      "factor": "grocery_preparation",
+      "p_integration": 0.44,
+      "food_preparation_multiplier": 1.0,
+      "grocery_preparation_multiplier": 1.25,
+      "store_selection": "uniform"
+    },
+    {
+      "condition_id": "store_nearest_restaurant",
+      "factor": "store_selection",
+      "p_integration": 0.44,
+      "food_preparation_multiplier": 1.0,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "nearest_restaurant"
+    },
+    {
+      "condition_id": "store_nearest_customer",
+      "factor": "store_selection",
+      "p_integration": 0.44,
+      "food_preparation_multiplier": 1.0,
+      "grocery_preparation_multiplier": 1.0,
+      "store_selection": "nearest_customer"
+    }
+  ],
+  "reference_daily_customers": 300,
+  "reference_num_drivers": 12,
+  "design": "one factor at a time; each integrated condition paired with p=0 at matching food preparation",
+  "model_runs": 360,
+  "scenario_count": 30,
+  "scenario_generator": "factorial-v1; separate position streams for drivers, restaurants and stores",
+  "grid_interpretation": "Preparation multipliers are exploratory, not empirically calibrated.",
+  "replications": 30,
+  "seed_start": 42,
+  "demand_csv": "D:\\UGM\\Skripsi\\Agent-Based-Simulation-of-Integrated-Food-Grocery-Delivery\\dataset\\food_hourly_demand_profile.csv",
+  "demand_sha256": "04feff3a2417f606d3d9204bf5400cf0e4da350b9f3aff15a85722b660517333",
+  "engine_sha256": "e2282dc5a450fe751b1f07d5d8f98866961223b5a7d90d4622451e05008d0f16",
+  "controller_sha256": "98892c9280cbe73e198483d3921550737c2055c65d2990e080b7a8442a811f4b",
+  "parameters_sha256": "509f138a2d303dd6aba4714e59080d3a2a9e0ce00a6c7a055d727b00e68e9e8e",
+  "scenario_records": [
+    {
+      "replication": 1,
+      "seed": 42,
+      "sha256": "98ce6a2ac4555c9b950334d1a3d5dc66a07d6f7206fd49eb023e9868d4e336ee",
+      "path": "scenarios\\rep_001.json"
+    },
+    {
+      "replication": 2,
+      "seed": 43,
+      "sha256": "9fa2b4253b252ccc4011d9983f174210a989ccf080cd966678ca3ef054f07607",
+      "path": "scenarios\\rep_002.json"
+    },
+    {
+      "replication": 3,
+      "seed": 44,
+      "sha256": "6a0bb0745c1200dc3bac47c8e5b65668a3f5bf63299423dc50a7e56600804390",
+      "path": "scenarios\\rep_003.json"
+    },
+    {
+      "replication": 4,
+      "seed": 45,
+      "sha256": "870aa2603b4130ef9c212013099076ef1318144e0f3896bb3eb44b9c44d218e8",
+      "path": "scenarios\\rep_004.json"
+    },
+    {
+      "replication": 5,
+      "seed": 46,
+      "sha256": "afe88c07f096b5a43e9adeb9f1e147b9ef89174208dd9a43971361c7f1491d42",
+      "path": "scenarios\\rep_005.json"
+    },
+    {
+      "replication": 6,
+      "seed": 47,
+      "sha256": "c1d5e0ecbe805b226aff1685d4ca659700bc7caf1bca5e836e370803e82119ee",
+      "path": "scenarios\\rep_006.json"
+    },
+    {
+      "replication": 7,
+      "seed": 48,
+      "sha256": "60ea4d210a1f663df95acf86ce605c99978511c81cce05e80f5e08351395efd7",
+      "path": "scenarios\\rep_007.json"
+    },
+    {
+      "replication": 8,
+      "seed": 49,
+      "sha256": "2f1669af92f49f6f1d0b145084752f874b8e91ec5ee25e24c8b7de63ae89304a",
+      "path": "scenarios\\rep_008.json"
+    },
+    {
+      "replication": 9,
+      "seed": 50,
+      "sha256": "58ac2714e39e8da5da608d93530d880a351b53f576dd39752a318530c4d48abf",
+      "path": "scenarios\\rep_009.json"
+    },
+    {
+      "replication": 10,
+      "seed": 51,
+      "sha256": "4cdcacc23a948217b20dff0f3b39833f1a0be0faeda89767d63ca7bee6bd325f",
+      "path": "scenarios\\rep_010.json"
+    },
+    {
+      "replication": 11,
+      "seed": 52,
+      "sha256": "9450644968c2b641ba570f5a0c066cf4c24bb7aad9f2fff8e348f6a2cf13c5e6",
+      "path": "scenarios\\rep_011.json"
+    },
+    {
+      "replication": 12,
+      "seed": 53,
+      "sha256": "874fda39fd1a84ee7417196c72321ac2550e8b3f8ad708bb244c18f09fdaf387",
+      "path": "scenarios\\rep_012.json"
+    },
+    {
+      "replication": 13,
+      "seed": 54,
+      "sha256": "3dcab627d7506ed0713b2bb6f785a90ff2cf8af86520dd8b56e00b753daba1da",
+      "path": "scenarios\\rep_013.json"
+    },
+    {
+      "replication": 14,
+      "seed": 55,
+      "sha256": "af9e58130d1794c90db09d1adaa8625789ee5f53821164e3fbe3c035028cee01",
+      "path": "scenarios\\rep_014.json"
+    },
+    {
+      "replication": 15,
+      "seed": 56,
+      "sha256": "3e455d27b61835b3f200e3765f4eb612fc58fb67dd3c4879315b678ddea9937f",
+      "path": "scenarios\\rep_015.json"
+    },
+    {
+      "replication": 16,
+      "seed": 57,
+      "sha256": "fbff45865d3e37dde70272cd72803c22b985d09b9b98eb38d2f779e3119903e9",
+      "path": "scenarios\\rep_016.json"
+    },
+    {
+      "replication": 17,
+      "seed": 58,
+      "sha256": "b9001ac4af4ee344ec17d230783af32daa5998559a20e1888175cf49b90f9e5d",
+      "path": "scenarios\\rep_017.json"
+    },
+    {
+      "replication": 18,
+      "seed": 59,
+      "sha256": "6ede100b9392615d68983f04cebcfd3476873f166722b87114157f84ea12016f",
+      "path": "scenarios\\rep_018.json"
+    },
+    {
+      "replication": 19,
+      "seed": 60,
+      "sha256": "c37383f61c921a86e88b0694ad4d63dec1b47f21a06c6a3784e030e8a75a5fd0",
+      "path": "scenarios\\rep_019.json"
+    },
+    {
+      "replication": 20,
+      "seed": 61,
+      "sha256": "49ac4c9cfa22e19d97cdd65091be5e6c45cefca824cca98f84c4e9d52b521182",
+      "path": "scenarios\\rep_020.json"
+    },
+    {
+      "replication": 21,
+      "seed": 62,
+      "sha256": "3ec74bd3c39d459fb6c3d07534b91898d7cd0c25cc6bb6f30450999c9a63397e",
+      "path": "scenarios\\rep_021.json"
+    },
+    {
+      "replication": 22,
+      "seed": 63,
+      "sha256": "b2748a7e1bfd91967ee54269725d9a46669f6c2210da3d694c79382d27dc57ba",
+      "path": "scenarios\\rep_022.json"
+    },
+    {
+      "replication": 23,
+      "seed": 64,
+      "sha256": "046742dc9fa34a26648a26f7732d2dd4754631586f258b49bcfffa7e76d03d7b",
+      "path": "scenarios\\rep_023.json"
+    },
+    {
+      "replication": 24,
+      "seed": 65,
+      "sha256": "cc87afc96fac5fb9a11629483b82fa2f8c46eb0c174790ca2134c58c5943c5d7",
+      "path": "scenarios\\rep_024.json"
+    },
+    {
+      "replication": 25,
+      "seed": 66,
+      "sha256": "0134ded867f3451ecc9a9cfe11714b4428b4387716cfb29f44a15f24ba5be243",
+      "path": "scenarios\\rep_025.json"
+    },
+    {
+      "replication": 26,
+      "seed": 67,
+      "sha256": "e088e8e9c8e1753de725c9489179ade3e6d0e93b01b7553f267a2c224e9405ae",
+      "path": "scenarios\\rep_026.json"
+    },
+    {
+      "replication": 27,
+      "seed": 68,
+      "sha256": "1f57f6fd7b47315cc9743054ec08eda5d13ae376c5c46bde718276ad08cde374",
+      "path": "scenarios\\rep_027.json"
+    },
+    {
+      "replication": 28,
+      "seed": 69,
+      "sha256": "9273244858e2cfe39916fb19682a68d3b6652a8c1f7d3b2be9f134bdd9a8e1c3",
+      "path": "scenarios\\rep_028.json"
+    },
+    {
+      "replication": 29,
+      "seed": 70,
+      "sha256": "28d37ad6722663377a5ae8bfed7659137ff2dcfc1bdbec139b487f342f6784d8",
+      "path": "scenarios\\rep_029.json"
+    },
+    {
+      "replication": 30,
+      "seed": 71,
+      "sha256": "82157f5879144f69044c9d751d04bd78e850d0145704cdf8d37d5f1705d86a36",
+      "path": "scenarios\\rep_030.json"
+    }
+  ],
+  "experiment_log": "experiment.log",
+  "primary_metrics": [
+    "service_units_per_driver_hour",
+    "food_completion_rate",
+    "p90_food_completion_ticks",
+    "platform_revenue_per_order",
+    "emission_intensity_per_service_unit"
+  ],
+  "emission_pair_metrics": [
+    "marginal_emission_per_completed_grocery",
+    "marginal_emission_per_additional_service_unit",
+    "service_output_change_pct",
+    "total_emission_change_pct",
+    "emission_output_elasticity"
+  ],
+  "integrated_experience_metrics": [
+    "integrated_completion_rate",
+    "p90_integrated_completion_ticks",
+    "integrated_cancellation_rate",
+    "integrated_unfinished_rate",
+    "mean_integrated_completion_ticks",
+    "mean_integrated_food_pickup_wait_ticks",
+    "p90_integrated_food_pickup_wait_ticks",
+    "mean_integrated_grocery_pickup_wait_ticks",
+    "p90_integrated_grocery_pickup_wait_ticks"
+  ],
+  "statistics": "integrated minus matching p=0 within each condition and replication; 10000 paired bootstrap resamples, pointwise percentile 95% interval; two-sided paired significance at alpha=0.05; Shapiro-Wilk selects paired t-test when normality is not rejected and Wilcoxon signed-rank otherwise; Holm correction across primary metrics within condition",
+  "sensitivity_effects": "alternative paired delta minus reference paired delta within replication; pointwise paired bootstrap intervals",
+  "emission_statistics": "paired total-emission change divided by completed grocery or positive net additional service units; percentage changes and emission-output elasticity; pointwise paired bootstrap intervals",
+  "service_level_statistics": "condition-level integrated-customer experience across independently seeded day blocks; pointwise bootstrap intervals; food-service protection remains paired against food-only",
+  "replication_unit": "independently seeded day block; conditions sharing a replication seed are dependent",
+  "visualization_condition": "baseline or reference integration probability",
+  "interpretation": "Food-only is the baseline. One completed food component and one completed grocery component are equal unweighted service units; integrated route is store-restaurant-customer."
+}
