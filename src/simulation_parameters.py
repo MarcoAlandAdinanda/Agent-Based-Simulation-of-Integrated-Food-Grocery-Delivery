@@ -43,7 +43,9 @@ GROCERY_ITEM_VALUE = (42491, 29634)
 # Distance, operating cost, emissions, and billing.
 KM_PER_STEP = Decimal("0.5")
 COST_PER_STEP = Decimal("200")
-EMISSION_PER_STEP = 60
+# Assumed motorcycle emission factor: 60 g CO2/km. Because one grid
+# movement represents 0.5 km, each actual movement emits 30 g CO2.
+EMISSION_PER_STEP = 30
 # Generic Indonesian Zone I delivery-tariff proxy. KP 667/2022 publishes a
 # Rp8,000--10,000 minimum and Rp2,000--2,500/km range for app-based motorcycle
 # services; the model uses each midpoint rather than claiming a platform tariff.

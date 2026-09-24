@@ -89,7 +89,15 @@ ME_S = \frac{E_{integrated}-E_{food-only}}{(N_{F,integrated}+N_{G,integrated})-N
 
 untuk tambahan emisi per tambahan output layanan bersih. \(ME_S\) hanya diinterpretasikan ketika tambahan output layanan bersih bernilai positif. Persentase perubahan output juga dibandingkan dengan persentase perubahan emisi; emission intensity membaik ketika output meningkat lebih cepat daripada emisi.
 
-Karena baseline hanya melayani food, total emisi pada kondisi integrated dapat meningkat akibat bertambahnya output layanan. Oleh sebab itu, klaim lingkungan membedakan perubahan total emisi dari perubahan intensitas emisi. Penurunan intensitas emisi menunjukkan pemanfaatan operasi yang lebih efisien, tetapi tidak selalu berarti total emisi absolut menurun. Nilai 60 per langkah pada model masih merupakan unit emisi model dan belum boleh disebut kg CO2e sebelum faktor emisinya dikalibrasi.
+Karena baseline hanya melayani food, total emisi pada kondisi integrated dapat meningkat akibat bertambahnya output layanan. Oleh sebab itu, klaim lingkungan membedakan perubahan total emisi dari perubahan intensitas emisi. Penurunan intensitas emisi menunjukkan pemanfaatan operasi yang lebih efisien, tetapi tidak selalu berarti total emisi absolut menurun. Interpretasi trade-off tersebut dibahas setelah hasil eksperimen tersedia dan tidak dijadikan threshold keberhasilan yang ditetapkan sebelumnya.
+
+Emisi perjalanan dikalibrasi menggunakan asumsi faktor emisi motor 60 g CO2/km. Dengan kecepatan representatif 30 km/jam, satu menit perjalanan setara dengan 0,5 km. Karena satu tick adalah satu menit dan paling banyak menghasilkan satu perpindahan grid, satu perpindahan grid merepresentasikan 0,5 km. Oleh karena itu:
+
+\[
+E_{grid}=60\ \text{g CO}_2/\text{km}\times0{,}5\ \text{km/grid}=30\ \text{g CO}_2/\text{grid}.
+\]
+
+Tick tanpa perpindahan tidak menambah emisi.
 
 ### Sub-RQ 3 — Service Level
 
@@ -123,11 +131,8 @@ Secara konseptual, integrasi dinilai memberikan manfaat apabila menghasilkan tra
 
 Ketiga dimensi perlu dinilai secara bersama-sama. Peningkatan satu KPI saja belum cukup untuk menyimpulkan bahwa integrasi memberikan perbaikan sistem secara keseluruhan.
 
-## Keputusan Penelitian yang Masih Terbuka
+## Batasan dan Pembahasan Lanjutan
 
-Beberapa hal berikut perlu dibahas sebelum hipotesis dan desain eksperimen difinalisasi:
+Desain eksperimen dan hipotesis statistik tidak mensyaratkan threshold besar efek yang ditentukan peneliti. Keputusan apakah besar efek cukup bermakna untuk implementasi merupakan ranah decision maker setelah membaca hasil penelitian. Pembahasan hasil akan tetap menjelaskan besar dan arah efek, ketidakpastian statistik, serta trade-off antar-KPI tanpa menetapkan keputusan implementasi.
 
-1. interpretasi substantif atas besar efek untuk KPI utama, terpisah dari keputusan signifikansi statistik;
-2. definisi trade-off emisi yang bermakna secara praktis;
-3. kalibrasi faktor emisi ke satuan fisik CO2e; dan
-4. dasar empiris atau literatur untuk nilai parameter dan interpretasi hasil.
+Hal yang masih perlu diperkuat adalah dasar empiris atau literatur untuk parameter yang belum bersumber langsung dari data. Interpretasi trade-off emisi akan disusun secara terpisah pada bagian hasil dan pembahasan setelah keluaran eksperimen tersedia.

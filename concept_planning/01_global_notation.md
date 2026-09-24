@@ -119,7 +119,7 @@ $$
 | N_d^move | `moves[d]` | Total langkah aktual driver sepanjang run |
 | N_o^move | `movesO[o]` | Total langkah aktual selama driver melayani o, termasuk menuju pickup pertama |
 | C_d^travel | `cost[d]` | Operating cost = 200 N_d^move, rupiah |
-| E_d | `emission[d]` | Emisi = 60 N_d^move, unit model (bukan otomatis gram CO₂) |
+| E_d | `emission[d]` | Emisi = 30 N_d^move gram CO₂, berdasarkan faktor emisi 60 g CO₂/km dan 0,5 km per perpindahan |
 | L_o | `L[o]` | Jarak yang ditagihkan kepada Customer, dalam km; kebijakan input |
 
 Setiap langkah aktual = 0,5 km, termasuk diagonal, menurut simplifikasi model. Diam tidak menghasilkan biaya atau emisi. `MoveOneStep` memperbarui `moves[d]`, `movesO[o_d]`, `cost[d]`, `emission[d]` tepat sekali jika posisi berubah. Tidak ada pencatatan langkah kedua di prosedur utama.

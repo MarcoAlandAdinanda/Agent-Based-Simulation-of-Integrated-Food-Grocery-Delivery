@@ -55,7 +55,7 @@ Jumlah: **1 system-level + 3 agent-level + 6 method-level = 10**. Urutan cabang 
 | Lingkungan | MultiGrid 50 × 50, non-toroidal; beberapa agen boleh berbagi cell; posisi awal uniform random |
 | Waktu | 1 tick = 1 menit; 1440 tick/hari; seed default 42 |
 | Gerak | Maksimum satu langkah aktual per driver per tick; 8 tetangga + diam; minimisasi jarak Euclidean ke tujuan |
-| Skala | Setiap langkah, termasuk diagonal, dimodelkan sebagai 0,5 km; biaya Rp200 dan emisi 60 unit per langkah aktual |
+| Skala | Setiap langkah dimodelkan sebagai 0,5 km; biaya Rp200 dan emisi 30 g CO2 per langkah aktual, berdasarkan faktor 60 g CO2/km |
 | Keuangan | Delivery fee customer terpisah dari operating cost driver; PB1 10% untuk food dan grocery |
 
 ## 5. Koreksi dan konvensi konsistensi pada konsolidasi ini

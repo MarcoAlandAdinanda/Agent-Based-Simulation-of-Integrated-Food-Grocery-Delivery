@@ -137,9 +137,9 @@ biaya seluruh gerak aktual tetap mengurangi profit Driver.
 Sebaliknya, jarak aktual mencakup seluruh perpindahan yang sudah terjadi,
 termasuk pickup pertama dan perjalanan order yang belum selesai.
 
-Setiap perpindahan bernilai 0,5 km, biaya Rp200, dan emisi 60 unit model.
+Setiap perpindahan bernilai 0,5 km, biaya Rp200, dan emisi 30 g CO2.
 Perjalanan `(0,0)` ke `(3,4)` membutuhkan 7 langkah: 3,5 km, Rp1.400, dan
-420 unit emisi. Menunggu tidak menambah jarak/biaya perjalanan/emisi.
+210 g CO2. Menunggu tidak menambah jarak/biaya perjalanan/emisi.
 Jumlah langkah bukan total waktu pelayanan karena ada aktivasi claim,
 pickup, transisi state, dan acknowledgement.
 
@@ -190,7 +190,7 @@ emisi dibagi `completed_service_units`. Total emisi tetap tersedia sebagai
 emisi per completed grocery, tambahan emisi per tambahan output layanan bersih,
 persentase perubahan output dan emisi, serta emission-output elasticity. Rasio
 per tambahan output hanya diisi ketika output bersih meningkat. Seluruh angka
-masih menggunakan unit emisi model, bukan kg CO2e yang telah dikalibrasi.
+menggunakan gram CO2 berdasarkan asumsi faktor emisi motor 60 g CO2/km.
 
 Service level memakai dua dimensi. Food service protection mencakup seluruh
 permintaan food dan menggunakan food completion rate serta P90 completion time
@@ -232,8 +232,8 @@ sekali saat COMPLETED; `customer_payment` adalah quote, bukan bukti settlement.
 
 Perhitungan uang menggunakan Decimal tanpa pembulatan antara. Uang dalam JSON
 disimpan sebagai string desimal agar presisi terjaga; CSV menyimpan teks desimal
-langsung. Dashboard membulatkan tampilan saja. Emisi menggunakan unit model
-PDF (60 per perpindahan), tanpa asumsi tambahan tentang satuan massa.
+langsung. Dashboard membulatkan tampilan saja. Emisi dinyatakan dalam gram CO2
+berdasarkan faktor 60 g CO2/km, yaitu 30 g CO2 per perpindahan aktual sejauh 0,5 km.
 
 ### KPI pembatalan saat persiapan
 
