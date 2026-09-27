@@ -644,8 +644,9 @@ class FullRunAndExportTests(unittest.TestCase):
                          summary["active_orders"] / summary["generated_orders"])
         completed_ticks = [o.completed_tick - o.created_tick for o in model.orders.values()
                            if o.status == OrderStatus.COMPLETED]
-        self.assertAlmostEqual(summary["p90_food_completion_ticks"],
-                               float(np.quantile(completed_ticks, 0.90)))
+        self.assertAlmostEqual(summary["mean_food_completion_ticks"],
+                               float(np.mean(completed_ticks)))
+        self.assertFalse(any(key.startswith("p90_") for key in summary))
         completed_integrated_orders = [o for o in model.orders.values()
                                        if o.order_type == OrderType.INTEGRATED and
                                        o.status == OrderStatus.COMPLETED]
@@ -695,6 +696,7 @@ class FullRunAndExportTests(unittest.TestCase):
             self.assertEqual(sum(Decimal(o["driver_revenue"]) for o in orders), Decimal(summary["driver_revenue"]))
             self.assertEqual(metadata["config"], {"p_integration": 0.5, "seed": 42,
                                                    "daily_customers": 300, "num_drivers": self.model.config.num_drivers,
+                                                   "num_stores": self.model.config.num_stores,
                                                    "food_preparation_multiplier": 1.0,
                                                    "grocery_preparation_multiplier": 1.0,
                                                    "store_selection": "uniform"})

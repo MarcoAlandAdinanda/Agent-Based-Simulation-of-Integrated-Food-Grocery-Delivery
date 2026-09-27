@@ -19,7 +19,7 @@ cells = [
     md(r"""
 # Analisis Hasil Eksperimen Integrated Food–Grocery Delivery
 
-**Eksperimen:** 30 replikasi, 12 kondisi, 360 model runs  
+**Desain berikutnya:** 30 replikasi, 28 kondisi, 840 model runs
 **Perbandingan utama:** integrasi `p = 0.44` terhadap food-only baseline  
 **Unit replikasi:** independently seeded day block
 
@@ -28,7 +28,7 @@ Notebook ini merupakan laporan analitis yang dapat dijalankan ulang. Sumber resm
 ## tl;dr
 
 - Integrasi referensi meningkatkan produktivitas sebesar **0,0935 service unit/driver-hour** (CI 95% 0,0841–0,1035), tetapi menurunkan food completion rate sebesar **11,66 percentage points** (CI 95% −12,28 hingga −11,02 pp).
-- P90 penyelesaian food bertambah **34,18 ticks** (CI 95% 31,69–36,72), sehingga manfaat produktivitas disertai penurunan tingkat layanan food.
+- Mean waktu penyelesaian food menjadi KPI waktu utama; nilainya dihitung ulang dari keluaran skema 13 dan dibaca bersama food completion rate.
 - Pendapatan platform per order meningkat sekitar **Rp1.297**, sedangkan intensitas emisi turun sekitar **207,7 unit emisi per service unit**.
 - Kelima KPI primer signifikan setelah koreksi Holm. Besaran efek statistik besar, tetapi interpretasi kebijakan harus mempertimbangkan trade-off layanan, asumsi kesetaraan service unit, dan status parameter sensitivitas sebagai eksploratif.
 """),
@@ -41,7 +41,15 @@ Notebook ini merupakan laporan analitis yang dapat dijalankan ulang. Sumber resm
 2. Apakah manfaat produktivitas mengorbankan tingkat layanan food delivery?
 3. Bagaimana dampaknya terhadap pendapatan, profit pengemudi, dan emisi?
 4. Seberapa baik pengalaman pelanggan integrated order?
-5. Apakah kesimpulan utama robust terhadap perubahan probabilitas integrasi, waktu persiapan, dan aturan pemilihan toko?
+5. Apakah terdapat interaksi antara probabilitas integrasi, jumlah Grocery Store, dan aturan pemilihan Store?
+
+### Taksonomi KPI berdasarkan subjek
+
+KPI dimiliki oleh subjek yang diukur: **Customer, Driver, Merchant, Platform,
+Environment**, atau **System**. Pertanyaan analitis memilih KPI lintas-subjek,
+tetapi bukan kategori KPI. Kolom `subject` dan `manifest["kpi_subjects"]`
+menjadi sumber klasifikasi kanonis. Status primary dan metode paired merupakan
+atribut analisis yang terpisah.
 
 ### Metode
 
@@ -56,7 +64,7 @@ Notebook ini merupakan laporan analitis yang dapat dijalankan ulang. Sumber resm
 - Satu komponen food dan satu komponen grocery dihitung sebagai service unit yang setara dan tidak berbobot.
 - Satu replikasi adalah satu blok hari yang independen; kondisi dengan seed replikasi yang sama bersifat dependen.
 - Kondisi `p_0.44` adalah integrasi referensi dan `baseline` adalah food-only.
-- Preparation multipliers adalah skenario eksploratif, bukan parameter yang dikalibrasi secara empiris.
+- Preparation multipliers tetap pada nilai referensi 1 dan bukan faktor sensitivitas aktif.
 - Tick dipertahankan sebagai satuan waktu model; konversi ke menit hanya boleh dilakukan jika definisi tick telah dikunci di dokumentasi model.
 """),
     md("### 1. Setup"),
@@ -221,7 +229,7 @@ assert not failed_checks, f"Data validation failed: {failed_checks}"
 METRIC_LABELS = {
     "service_units_per_driver_hour": "Service units / driver-hour",
     "food_completion_rate": "Food completion rate",
-    "p90_food_completion_ticks": "P90 food completion (ticks)",
+    "mean_food_completion_ticks": "Mean food completion (ticks)",
     "platform_revenue_per_order": "Platform revenue / order (Rp)",
     "emission_intensity_per_service_unit": "Emission intensity / service unit",
     "service_units_per_busy_driver_hour": "Service units / busy driver-hour",
@@ -229,7 +237,6 @@ METRIC_LABELS = {
     "driver_utilization": "Driver utilization",
     "food_cancellation_rate": "Food cancellation rate",
     "food_unfinished_rate": "Food unfinished rate",
-    "mean_food_completion_ticks": "Mean food completion (ticks)",
     "driver_profit_per_order": "Driver profit / order (Rp)",
     "driver_profit_per_driver": "Driver profit / driver (Rp)",
     "total_emission_units": "Total emission units",
@@ -237,24 +244,11 @@ METRIC_LABELS = {
     "integrated_cancellation_rate": "Integrated cancellation rate",
     "integrated_unfinished_rate": "Integrated unfinished rate",
     "mean_integrated_completion_ticks": "Mean integrated completion (ticks)",
-    "p90_integrated_completion_ticks": "P90 integrated completion (ticks)",
 }
 
 PRIMARY_METRICS = manifest["primary_metrics"]
-PRODUCTIVITY_METRICS = [
-    "service_units_per_driver_hour",
-    "service_units_per_busy_driver_hour",
-    "service_units_per_km",
-    "driver_utilization",
-]
-FOOD_SERVICE_METRICS = [
-    "food_completion_rate",
-    "food_cancellation_rate",
-    "food_unfinished_rate",
-    "mean_food_completion_ticks",
-    "p90_food_completion_ticks",
-]
-ECONOMIC_METRICS = [
+KPI_BY_SUBJECT = manifest["kpi_subjects"]
+FINANCIAL_VIEW_METRICS = [
     "platform_revenue_per_order",
     "driver_profit_per_order",
     "driver_profit_per_driver",
@@ -340,12 +334,12 @@ forest_plot(
 )
 
 food_primary = primary_results.query(
-    "metric in ['food_completion_rate', 'p90_food_completion_ticks']"
+    "metric in ['food_completion_rate', 'mean_food_completion_ticks']"
 ).set_index("metric")
 
 food_panels = [
     ("food_completion_rate", 100, "Food completion rate", "Percentage points"),
-    ("p90_food_completion_ticks", 1, "P90 food completion", "Ticks"),
+    ("mean_food_completion_ticks", 1, "Mean food completion", "Ticks"),
 ]
 fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
 for ax, (metric, scale, title, unit) in zip(axes, food_panels):
@@ -382,7 +376,7 @@ reference_differences = paired_differences.query(
 distribution_metrics = [
     ("delta_service_units_per_driver_hour", "Δ productivity", "Service units / driver-hour"),
     ("delta_food_completion_rate", "Δ food completion rate", "Proportion"),
-    ("delta_p90_food_completion_ticks", "Δ P90 food completion", "Ticks"),
+    ("delta_mean_food_completion_ticks", "Δ mean food completion", "Ticks"),
 ]
 
 fig, axes = plt.subplots(1, 3, figsize=(14, 4.2))
@@ -475,7 +469,7 @@ print("Catatan: korelasi antarefek replikasi bersifat deskriptif dan bukan estim
     code(r"""
 economic_results = paired_statistics.loc[
     (paired_statistics["condition_id"] == REFERENCE_CONDITION)
-    & paired_statistics["metric"].isin(ECONOMIC_METRICS),
+    & paired_statistics["metric"].isin(FINANCIAL_VIEW_METRICS),
     ["metric", "mean_delta", "ci95_lower", "ci95_upper", "raw_p_value", "cohen_dz"],
 ].copy()
 economic_results["metric_label"] = economic_results["metric"].map(METRIC_LABELS)
@@ -617,7 +611,7 @@ plt.show()
 diagnostic_metrics = [
     "delta_service_units_per_driver_hour",
     "delta_food_completion_rate",
-    "delta_p90_food_completion_ticks",
+    "delta_mean_food_completion_ticks",
 ]
 
 fig, axes = plt.subplots(len(diagnostic_metrics), 2, figsize=(11, 11))
@@ -704,7 +698,7 @@ means_by_condition = condition_means.set_index("metric")
 
 productivity = results_by_metric.loc["service_units_per_driver_hour"]
 completion = results_by_metric.loc["food_completion_rate"]
-completion_time = results_by_metric.loc["p90_food_completion_ticks"]
+completion_time = results_by_metric.loc["mean_food_completion_ticks"]
 platform_revenue = results_by_metric.loc["platform_revenue_per_order"]
 emission_intensity = results_by_metric.loc["emission_intensity_per_service_unit"]
 
@@ -717,7 +711,7 @@ summary = f'''
 
 1. **Produktivitas meningkat secara konsisten.** Integrasi `p = 0.44` meningkatkan produktivitas rata-rata sebesar **{productivity['mean_delta']:.4f} service unit/driver-hour** (CI 95% {productivity['ci95_lower']:.4f}–{productivity['ci95_upper']:.4f}), atau sekitar **{productivity_pct:.1f}%** dari mean baseline. Efek signifikan setelah koreksi Holm dan memiliki Cohen's dz {productivity['cohen_dz']:.2f}.
 
-2. **Terdapat trade-off layanan food yang material.** Food completion rate turun **{abs(completion['mean_delta'])*100:.2f} percentage points** (CI 95% {completion['ci95_lower']*100:.2f} hingga {completion['ci95_upper']*100:.2f} pp), sedangkan P90 completion time bertambah **{completion_time['mean_delta']:.2f} ticks** (CI 95% {completion_time['ci95_lower']:.2f}–{completion_time['ci95_upper']:.2f}).
+2. **Terdapat trade-off layanan food yang material.** Food completion rate turun **{abs(completion['mean_delta'])*100:.2f} percentage points** (CI 95% {completion['ci95_lower']*100:.2f} hingga {completion['ci95_upper']*100:.2f} pp), sedangkan mean completion time berubah **{completion_time['mean_delta']:.2f} ticks** (CI 95% {completion_time['ci95_lower']:.2f}–{completion_time['ci95_upper']:.2f}).
 
 3. **Pendapatan platform per order meningkat.** Mean paired increase adalah sekitar **Rp{platform_revenue['mean_delta']:,.0f}** (CI 95% Rp{platform_revenue['ci95_lower']:,.0f}–Rp{platform_revenue['ci95_upper']:,.0f}). Ini adalah perubahan model dan belum memasukkan validasi eksternal biaya atau perilaku permintaan.
 

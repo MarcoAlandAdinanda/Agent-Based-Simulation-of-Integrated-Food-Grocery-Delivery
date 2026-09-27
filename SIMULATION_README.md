@@ -41,7 +41,7 @@ mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 ### Paired experiments and integration sensitivity
 
 The controller `src/simulation_experiments.py` compares each integrated condition
-with `p=0` in the same seeded day. It varies one factor at a time while keeping
+with `p=0` in the same seeded day. It uses a full-factorial design while keeping
 daily food demand (300) and driver count (12) fixed:
 
 ```powershell
@@ -53,19 +53,22 @@ python -B src/simulation_experiments.py --p-integrated 0.44 --replications 30 --
 | Factor | Grid option | Default levels |
 | --- | --- | --- |
 | Integration probability | `--p-values` | `0.22,0.44,0.66` |
-| Food preparation duration | `--food-prep-multipliers` | `0.75,1,1.25` |
-| Grocery preparation duration | `--grocery-prep-multipliers` | `0.75,1,1.25` |
+| Grocery Store count | `--store-count-values` | `10,15,20` |
 | Grocery store selection | `--store-selection-values` | `uniform,nearest_restaurant,nearest_customer` |
 
-The reference `p=0.44`, multiplier 1, and uniform store selection are always
-included. `p=0` is a control, not an integration level. Preparation multipliers
-scale each pre-drawn duration and round up to a whole minute. Nearest store uses
-Manhattan distance; ties choose the first store. Food preparation affects the
-food-only control too, so each food multiplier has its own matching `p=0` run.
-The design contains 9 integrated and 3 control conditions per replication:
-360 model runs for 30 replications. Without `--sensitivity`, only reference
-integration and its control run. The ±25% duration levels are exploratory, not
-calibrated estimates.
+Every positive probability level is crossed with every Store count and selection rule.
+The reference `p=0.44` and uniform store selection are always included. `p=0`
+is a control, not an integration level. Nearest store uses Manhattan distance;
+ties choose the first store. Food and grocery preparation multipliers remain at
+their reference value `1.0`; they are not sensitivity factors. The design has
+27 integrated factorial cells and 1 control per replication: 840 model runs for 30
+replications. Without `--sensitivity`, only reference integration and its
+control run.
+
+Store positions are nested: the 10-Store condition uses the first 10 positions,
+15 uses the first 15, and 20 uses all 20 positions from the same seeded scenario.
+Uniform selection uses one shared uniform draw per order, mapped to the active
+Store count, so comparisons retain common random numbers.
 
 `--demand-csv` supplies normalized hourly shares; multiplying every CSV weight
 does not change the daily total. Use the count arguments for total demand.
@@ -83,8 +86,8 @@ the experiment configuration, seed and scenario progress, the start and final
 KPI summary of every condition, failures with a traceback, completion of every
 replication, and final output location. Detailed per-tick and per-agent audit
 data remain in the CSV exports rather than being duplicated into the text log.
-Each contrast subtracts `p=0`
-at the same replication and food preparation multiplier. Pointwise 95% bootstrap
+Each contrast subtracts the common `p=0` control
+at the same replication. Pointwise 95% bootstrap
 intervals resample whole day pairs separately for each condition. `paired_statistics.csv`
 also performs a two-sided paired significance test at `alpha=0.05` on each vector
 of replication-level differences. Shapiro–Wilk selects a paired t-test when
@@ -96,8 +99,7 @@ are required for a significance test. The table also reports paired Cohen's
 `condition_id`, `factor`, all four factor levels, and `baseline_condition_id`.
 `sensitivity_effects.csv` subtracts the reference condition's paired delta from
 each alternative condition's paired delta within the same replication. This is
-the direct sensitivity effect; for food preparation it accounts for the change
-in the food-only baseline as well. It is written when sensitivity alternatives exist.
+the direct sensitivity effect and is written when sensitivity alternatives exist.
 Additional metrics include cancellation rate, unfinished-order rate, driver
 utilization and daily profit per driver. The primary productivity metric is
 `service_units_per_driver_hour`: one completed food component plus one completed
@@ -116,8 +118,8 @@ Lokasi CSV default ditentukan relatif terhadap proyek, bukan working directory.
 Kolom yang digunakan adalah `hour` dan `avg_demand`; bobot dirata-ratakan per jam
 melintasi seluruh baris hari, kemudian dinormalisasi. CSV default berisi tujuh hari.
 
-The engine and visualizer accept `--daily-customers` (default 300) and
-`--num-drivers` (default 12), both positive integers. Grid size 50x50, 50
+The engine and visualizer accept `--daily-customers` (default 300),
+`--num-drivers` (default 12), and `--num-stores` (default 15), all positive integers. Grid size 50x50, 50
 Restaurants, 15 Stores, 23-minute timeout and 1440-tick horizon remain fixed.
 Use the experiment controller for batch runs.
 
@@ -163,6 +165,23 @@ jika isi CSV telah berubah, agar hasil pengulangan tetap dapat direproduksi.
 
 ## Hasil dan arti metrik
 
+KPI dikategorikan berdasarkan subjek yang diukur, bukan berdasarkan research
+question: `customer`, `driver`, `merchant`, `platform`, `environment`, dan
+`system`. Research question memilih KPI lintas-subjek untuk suatu analisis,
+tetapi tidak mengubah kepemilikan KPI. Contohnya, completion dan cancellation
+adalah KPI Customer; produktivitas, utilisasi, pickup wait, revenue dan profit
+adalah KPI Driver; revenue serta pembatalan persiapan adalah KPI Merchant;
+revenue residual adalah KPI Platform; emisi adalah KPI Environment; dan
+perubahan total output layanan adalah KPI System. Pickup wait dimiliki Driver
+karena observasinya menghitung aktivasi Driver yang menunggu handover.
+
+Controller menyimpan taksonomi kanonis dalam `manifest.json` pada
+`kpi_subjects`. Tabel statistik berformat panjang (`paired_statistics.csv`,
+`emission_statistics.csv`, `service_level_statistics.csv`, dan
+`sensitivity_effects.csv`) membawa kolom `subject`. Label primary/secondary dan
+metode paired/condition-only merupakan atribut analisis yang terpisah dari
+subjek KPI.
+
 Setiap run menghasilkan direktori baru di `output/simulations`. `--output-dir`
 dapat menunjuk direktori baru atau kosong; keluaran yang sudah ada tidak ditimpa.
 Untuk Reset dengan direktori eksplisit, run berikutnya memakai direktori sejajar
@@ -200,18 +219,19 @@ menggunakan gram CO2 berdasarkan asumsi skenario motor rendah karbon dengan
 faktor emisi 60 g CO2/km; nilai ini bukan hasil pengukuran kendaraan penelitian.
 
 Service level memakai dua dimensi. Food service protection mencakup seluruh
-permintaan food dan menggunakan food completion rate serta P90 completion time
+permintaan food dan menggunakan food completion rate serta mean completion time
 sebagai KPI utama. Integrated customer experience menggunakan integrated
-completion rate serta P90 integrated completion time. Cancellation, unfinished,
-pickup wait, dan food post-pickup delivery menjadi KPI pendukung. Controller
+completion rate serta mean integrated completion time. Cancellation, unfinished,
+mean pickup wait, dan mean food post-pickup delivery menjadi KPI pendukung. Controller
 merangkum pengalaman integrated lintas replikasi dalam
 `service_level_statistics.csv`. On-time completion rate tidak digunakan karena
 tidak ada target waktu empiris atau SLA yang ditetapkan.
 
 Pada keluaran eksperimen, seluruh KPI food memakai nama kanonis berawalan
 `food_`: `food_completion_rate`, `food_cancellation_rate`,
-`food_unfinished_rate`, `mean_food_completion_ticks`, dan
-`p90_food_completion_ticks`. Nama generik lama `completion_rate`,
+`food_unfinished_rate`, `mean_food_completion_ticks`,
+`mean_food_pickup_wait_ticks`, dan `mean_food_post_pickup_delivery_ticks`.
+Nama generik lama `completion_rate`,
 `cancellation_rate`, `active_rate`, dan `mean_completion_ticks` tidak lagi
 ditulis ke tabel eksperimen. Perubahan ini menghilangkan alias yang sebelumnya
 bernilai sama hanya karena semua order dalam model mengandung food.
@@ -277,7 +297,12 @@ revenue/profit. Rumus pajak dan revenue tetap mengikuti asumsi model PDF.
 
 Metadata standalone menggunakan `schema_version: 7`; run dengan shared experiment
 scenario menggunakan skema 8. Manifest controller menggunakan
-`experiment_schema_version: 8`. Versi 8 menambahkan uji signifikansi paired,
+`experiment_schema_version: 13`. Versi 13 mengganti seluruh metrik waktu P90
+dengan mean aritmetika atas observasi order yang tersedia. Versi 12 menambahkan jumlah Store ke desain
+faktorial penuh 3 x 3 x 3 dan menggunakan posisi Store bertingkat; versi 11
+mengubah probabilitas integrasi dan kebijakan Store menjadi faktorial; versi 10 menambahkan taksonomi KPI berdasarkan
+subjek pada manifest dan tabel statistik; versi 9 menghapus multiplier persiapan
+dari grid sensitivitas; versi 8 menambahkan uji signifikansi paired,
 p-value mentah, koreksi Holm, keputusan pada alpha 0,05, dan Cohen's `d_z`.
 Versi 7 menstandarkan nama KPI food pada tabel eksperimen dan menghapus alias
 service-level generik. Perubahan skema sebelumnya

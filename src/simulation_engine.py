@@ -110,6 +110,7 @@ class SimulationConfig:
     demand_csv: Path = DEFAULT_DEMAND_CSV
     daily_customers: int = DAILY_CUSTOMERS
     num_drivers: int = NUM_DRIVERS
+    num_stores: int = NUM_STORES
     food_preparation_multiplier: float = 1.0
     grocery_preparation_multiplier: float = 1.0
     store_selection: str = "uniform"
@@ -122,7 +123,7 @@ class SimulationConfig:
             raise ValueError("p_integration must be a finite number between 0 and 1.")
         if isinstance(self.seed, bool) or not isinstance(self.seed, Integral) or self.seed < 0:
             raise ValueError("seed must be a nonnegative integer.")
-        for name in ("daily_customers", "num_drivers"):
+        for name in ("daily_customers", "num_drivers", "num_stores"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, Integral) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer.")
@@ -145,7 +146,7 @@ class ScenarioOrder:
     customer_pos: tuple[int, int]
     integration_uniform: float
     restaurant_index: int
-    store_index: int
+    store_uniform: float
     food_preparation: int
     food_item_value: int
     grocery_preparation: int
@@ -172,10 +173,12 @@ class ExperimentScenario:
 
 def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND_CSV,
                               daily_customers: int = DAILY_CUSTOMERS,
-                              num_drivers: int = NUM_DRIVERS) -> ExperimentScenario:
+                              num_drivers: int = NUM_DRIVERS,
+                              num_stores: int = NUM_STORES) -> ExperimentScenario:
     """Pre-draw all exogenous values, including potential grocery for food-only orders."""
     config = SimulationConfig(p_integration=0, seed=seed, demand_csv=demand_csv,
-                              daily_customers=daily_customers, num_drivers=num_drivers)
+                              daily_customers=daily_customers, num_drivers=num_drivers,
+                              num_stores=num_stores)
     csv_bytes = config.demand_csv.read_bytes()
     weights = load_hourly_weights(csv_bytes)
     position_seed, demand_seed, order_seed, activation_seed = np.random.SeedSequence(seed).spawn(4)
@@ -203,7 +206,7 @@ def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND
                               int(order_rng.integers(GRID_HEIGHT))),
                 integration_uniform=float(order_rng.random()),
                 restaurant_index=int(order_rng.integers(NUM_RESTAURANTS)),
-                store_index=int(order_rng.integers(NUM_STORES)),
+                store_uniform=float(order_rng.random()),
                 food_preparation=nonnegative_normal(*FOOD_PREPARATION),
                 food_item_value=nonnegative_normal(*FOOD_ITEM_VALUE),
                 grocery_preparation=nonnegative_normal(*GROCERY_PREPARATION),
@@ -214,7 +217,7 @@ def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND
         demand_sha256=hashlib.sha256(csv_bytes).hexdigest(),
         driver_positions=positions(config.num_drivers, driver_seed),
         restaurant_positions=positions(NUM_RESTAURANTS, restaurant_seed),
-        store_positions=positions(NUM_STORES, store_seed),
+        store_positions=positions(config.num_stores, store_seed),
         demand_schedule=tuple(schedule),
         orders=tuple(orders),
         driver_permutations=tuple(tuple(int(i) for i in activation_rng.permutation(config.num_drivers))
@@ -283,11 +286,6 @@ def elapsed(end: int | None, start: int | None) -> int | None:
 def mean_observed(values) -> float | None:
     observed = [value for value in values if value is not None]
     return float(sum(observed) / len(observed)) if observed else None
-
-
-def percentile_observed(values, quantile: float) -> float | None:
-    observed = [value for value in values if value is not None]
-    return float(np.quantile(observed, quantile)) if observed else None
 
 
 @dataclass
@@ -592,7 +590,8 @@ class IntegratedDeliveryModel(mesa.Model):
         self.restaurants = self._initialize_agents(
             Restaurant, NUM_RESTAURANTS, scenario.restaurant_positions if scenario else None)
         self.stores = self._initialize_agents(
-            Store, NUM_STORES, scenario.store_positions if scenario else None)
+            Store, config.num_stores,
+            scenario.store_positions[:config.num_stores] if scenario else None)
         self.drivers_by_id = {a.unique_id: a for a in self.drivers}
         self.merchants_by_id = {a.unique_id: a for a in (*self.restaurants, *self.stores)}
         if scenario is None:
@@ -609,7 +608,7 @@ class IntegratedDeliveryModel(mesa.Model):
             raise ValueError("Scenario seed or demand CSV hash does not match configuration.")
         if (len(scenario.driver_positions) != self.config.num_drivers
                 or len(scenario.restaurant_positions) != NUM_RESTAURANTS
-                or len(scenario.store_positions) != NUM_STORES
+                or len(scenario.store_positions) < self.config.num_stores
                 or len(scenario.demand_schedule) != HORIZON
                 or sum(scenario.demand_schedule) != self.config.daily_customers
                 or len(scenario.orders) != self.config.daily_customers
@@ -666,7 +665,8 @@ class IntegratedDeliveryModel(mesa.Model):
         else:
             integrated = exogenous.integration_uniform < self.config.p_integration
             restaurant = self.restaurants[exogenous.restaurant_index]
-            store = self._select_store(exogenous.store_index, restaurant.pos,
+            store_index = min(int(exogenous.store_uniform * len(self.stores)), len(self.stores) - 1)
+            store = self._select_store(store_index, restaurant.pos,
                                        customer.pos) if integrated else None
             food_preparation = exogenous.food_preparation
             food_item_value = exogenous.food_item_value
@@ -845,10 +845,8 @@ class IntegratedDeliveryModel(mesa.Model):
             "food_cancellation_rate": statuses[OrderStatus.CANCELLED] / len(orders) if orders else None,
             "food_unfinished_rate": len(self.active_orders) / len(orders) if orders else None,
             "mean_food_completion_ticks": mean_observed(food_completion_ticks),
-            "p90_food_completion_ticks": percentile_observed(food_completion_ticks, 0.90),
-            "p90_food_pickup_wait_ticks": percentile_observed(food_pickup_waits, 0.90),
+            "mean_food_pickup_wait_ticks": mean_observed(food_pickup_waits),
             "mean_food_post_pickup_delivery_ticks": mean_observed(food_post_pickup_ticks),
-            "p90_food_post_pickup_delivery_ticks": percentile_observed(food_post_pickup_ticks, 0.90),
             "integrated_completion_rate": (len(completed_integrated_orders) / len(integrated_orders)
                                             if integrated_orders else None),
             "integrated_cancellation_rate": (
@@ -858,11 +856,8 @@ class IntegratedDeliveryModel(mesa.Model):
                 sum(o.order_id in self.active_orders for o in integrated_orders) / len(integrated_orders)
                 if integrated_orders else None),
             "mean_integrated_completion_ticks": mean_observed(integrated_completion_ticks),
-            "p90_integrated_completion_ticks": percentile_observed(integrated_completion_ticks, 0.90),
             "mean_integrated_food_pickup_wait_ticks": mean_observed(integrated_food_pickup_waits),
-            "p90_integrated_food_pickup_wait_ticks": percentile_observed(integrated_food_pickup_waits, 0.90),
             "mean_integrated_grocery_pickup_wait_ticks": mean_observed(integrated_grocery_pickup_waits),
-            "p90_integrated_grocery_pickup_wait_ticks": percentile_observed(integrated_grocery_pickup_waits, 0.90),
         })
         for state in DriverState:
             metrics[f"drivers_{state.value.lower()}"] = sum(d.state == state for d in self.drivers)
@@ -987,6 +982,7 @@ class IntegratedDeliveryModel(mesa.Model):
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed,
                        "daily_customers": self.config.daily_customers, "num_drivers": self.config.num_drivers,
+                       "num_stores": self.config.num_stores,
                        "food_preparation_multiplier": self.config.food_preparation_multiplier,
                        "grocery_preparation_multiplier": self.config.grocery_preparation_multiplier,
                        "store_selection": self.config.store_selection},
@@ -996,7 +992,7 @@ class IntegratedDeliveryModel(mesa.Model):
                                     if self.experiment_scenario is not None else None),
             "baseline": {"width": GRID_WIDTH, "height": GRID_HEIGHT, "torus": False,
                          "drivers": self.config.num_drivers, "restaurants": NUM_RESTAURANTS,
-                         "stores": NUM_STORES, "daily_customers": self.config.daily_customers,
+                         "stores": self.config.num_stores, "daily_customers": self.config.daily_customers,
                          "horizon_ticks": HORIZON, "timeout_ticks": TIMEOUT,
                          "km_per_step": KM_PER_STEP, "cost_per_step": COST_PER_STEP,
                          "emission_units_per_step": EMISSION_PER_STEP},
@@ -1065,9 +1061,9 @@ class IntegratedDeliveryModel(mesa.Model):
                 "service_units_per_busy_driver_hour": "completed_service_units / (driver_busy_ticks / 60)",
                 "service_units_per_km": "completed_service_units / travel_distance_km",
                 "emission_intensity_per_service_unit": "emission_units / completed_service_units; model emission units, not calibrated CO2e",
-                "food_service_protection": "all generated orders contain food; completion, cancellation, unfinished, completion-time P90, pickup-wait P90 and post-pickup delivery metrics cover all food demand",
-                "integrated_customer_experience": "completion, cancellation, unfinished, completion-time P90 and component pickup waits restricted to integrated orders; null when no integrated orders exist",
-                "percentile_method": "NumPy linear quantile over observed values; unobserved values omitted",
+                "food_service_protection": "all generated orders contain food; completion, cancellation, unfinished, and mean completion, pickup-wait, and post-pickup delivery metrics cover all food demand",
+                "integrated_customer_experience": "completion, cancellation, unfinished, and mean completion and component pickup waits restricted to integrated orders; null when no integrated orders exist",
+                "time_aggregation": "arithmetic mean over observed order-level values; unobserved values omitted",
                 "delivered_orders": "current DELIVERED status, excludes COMPLETED",
                 "delivered_cumulative": "all delivered events, includes COMPLETED",
                 "missing_values": "CSV blank / JSON null; no zero substitution for unobserved metrics",
@@ -1148,6 +1144,7 @@ def add_simulation_arguments(parser: argparse.ArgumentParser):
     parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
     parser.add_argument("--daily-customers", type=int, default=DAILY_CUSTOMERS)
     parser.add_argument("--num-drivers", type=int, default=NUM_DRIVERS)
+    parser.add_argument("--num-stores", type=int, default=NUM_STORES)
     parser.add_argument("--food-preparation-multiplier", type=float, default=1.0)
     parser.add_argument("--grocery-preparation-multiplier", type=float, default=1.0)
     parser.add_argument("--store-selection", choices=("uniform", "nearest_restaurant", "nearest_customer"),
@@ -1159,6 +1156,7 @@ def add_simulation_arguments(parser: argparse.ArgumentParser):
 def config_from_args(args: argparse.Namespace) -> SimulationConfig:
     return SimulationConfig(p_integration=args.p_integration, seed=args.seed, demand_csv=args.demand_csv,
                             daily_customers=args.daily_customers, num_drivers=args.num_drivers,
+                            num_stores=args.num_stores,
                             food_preparation_multiplier=args.food_preparation_multiplier,
                             grocery_preparation_multiplier=args.grocery_preparation_multiplier,
                             store_selection=args.store_selection)

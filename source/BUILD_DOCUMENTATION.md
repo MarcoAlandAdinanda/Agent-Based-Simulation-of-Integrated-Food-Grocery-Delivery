@@ -2,7 +2,13 @@
 
 The editable source is `Integrated_Food_Grocery_Delivery_Model_Documentation.tex` in this directory. It contains the complete document, native TikZ diagrams, historical review findings, 39-test evidence index, and 28-row traceability matrix. No extracted PDF images or generated include files are required to build it.
 
-The current-code edition dated 19 September 2026 documents the implemented paired one-factor-at-a-time controller. It varies integration probability, food and grocery preparation multipliers, and Store-selection policy while holding the supplied daily demand and Driver count fixed across conditions. The 13 and 17 September validation notes are explicitly historical.
+The current-code edition documents the implemented paired full-factorial controller. It crosses every positive integration-probability level with every Grocery Store count and Store-selection policy while holding the preparation multipliers at 1 and the supplied daily demand and Driver count fixed across conditions. The 13 and 17 September validation notes are explicitly historical.
+
+KPI documentation is organized by measured subject: Customer, Driver, Merchant,
+Platform, Environment and System. Research questions select outcomes across
+those subjects but are not used as KPI ownership categories. Experiment schema
+13 retains the same taxonomy in the manifest and long-form statistical tables
+and uses arithmetic means rather than P90 for all order-level time metrics.
 
 The current PDF is compiled directly from the complete English LaTeX source with Tectonic 0.17.0, retaining the original article layout, Latin Modern typography, mathematical notation, tables and native TikZ diagrams. The compiler now runs on this host; the build downloaded missing Latin Modern font resources into the project-local cache. The earlier fallback PDF is preserved as `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_factorial_20260918.pdf`.
 
@@ -76,16 +82,16 @@ Copy-Item -LiteralPath `
 
 Rebuilding changes PDF bytes and therefore the SHA-256 stored in metadata for newly constructed models. Existing simulation exports retain their original hash. This edition changes the delivery-tariff and payout mechanism and advances engine metadata to standalone schema 3 / paired-scenario schema 4. Distance policies, financial parameters and the PDF hash distinguish old and new model runs. Byte-identical PDF builds are not claimed.
 
-## Current-code validation (19 September 2026)
+## Current-code validation (27 September 2026)
 
-The complete suite passed **49 tests** (32 engine, ten controller, seven
-headless visualizer) in the available project environment, with the dependency
+The complete suite passed **50 tests** in the available project environment, with the dependency
 versions recorded below. Controller acceptance covers scenario dimensions,
-shared food inputs and Driver activation, preparation multipliers, all three
-Store-selection rules, deterministic ties, matching food-only baselines,
+shared food inputs and Driver activation, fixed reference preparation multipliers, all three
+Store-selection rules, deterministic ties, the common food-only baseline,
 paired arithmetic, bootstrap intervals, paired test selection, Holm correction
-and Reset. This is software validation,
-not the full research experiment with 360 default sensitivity runs.
+and Reset. It also verifies that experiment and service-level outputs contain
+the mean time metrics and no fields prefixed with `p90_`. This is software validation,
+not the full research experiment with 840 default sensitivity runs.
 
 The current validation stack is Python 3.12.14, Mesa 3.5.1, NumPy 2.5.2,
 SciPy 1.18.1, pandas 3.0.5 and Matplotlib 3.11.1.
