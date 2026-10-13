@@ -38,45 +38,43 @@ dari `DEFAULT_DEMAND_CSV`, sedangkan total order harian diatur oleh
 `DAILY_CUSTOMERS` atau `--daily-customers`. Restart proses Python setelah
 mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 
-### Paired experiments and integration sensitivity
+### Paired F1-F6 full-factorial experiment
 
-The controller `src/simulation_experiments.py` compares each integrated condition
-with `p=0` in the same seeded day. It uses a full-factorial design while keeping
-daily food demand (300) and driver count (12) fixed:
+The controller `src/simulation_experiments.py` runs the agreed six-factor,
+three-level full factorial. Each replication contains 729 integrated factorial
+cells and 27 matched `p=0` controls (756 runs total). Controls vary F2, F3, and
+F4 to match food-only outcomes; F5 and F6 are fixed at reference levels because
+they do not affect orders when integration probability is zero:
 
 ```powershell
-python -B src/simulation_experiments.py --p-integrated 0.44 --replications 30 --sensitivity --summary-only
+python -B src/simulation_experiments.py --replications 30 --summary-only
 ```
 
-`--sensitivity` uses these exploratory levels:
+| Factor | Levels |
+| --- | --- |
+| F1 Integration probability | `0.2,0.5,0.8` |
+| F2 Active Drivers | `9,12,15` |
+| F3 Daily order demand | `150,300,450` |
+| F4 Restaurant preparation multiplier | `0.75,1.0,1.25` |
+| F5 Grocery preparation multiplier | `0.75,1.0,1.25` |
+| F6 Grocery Store selection | `uniform,nearest_restaurant,nearest_customer` |
 
-| Factor | Grid option | Default levels |
-| --- | --- | --- |
-| Integration probability | `--p-values` | `0.22,0.44,0.66` |
-| Grocery Store count | `--store-count-values` | `10,15,20` |
-| Grocery store selection | `--store-selection-values` | `uniform,nearest_restaurant,nearest_customer` |
-
-Every positive probability level is crossed with every Store count and selection rule.
-The reference `p=0.44` and uniform store selection are always included. `p=0`
-is a control, not an integration level. Nearest store uses Manhattan distance;
-ties choose the first store. Food and grocery preparation multipliers remain at
-their reference value `1.0`; they are not sensitivity factors. The design has
-27 integrated factorial cells and 1 control per replication: 840 model runs for 30
-replications. Without `--sensitivity`, only reference integration and its
-control run.
-
-Store positions are nested: the 10-Store condition uses the first 10 positions,
-15 uses the first 15, and 20 uses all 20 positions from the same seeded scenario.
-Uniform selection uses one shared uniform draw per order, mapped to the active
-Store count, so comparisons retain common random numbers.
+Factorial rows have `Index` values 1–729; control rows use their own `Index`
+values 1–27 and are distinguished by `factor=integration_control`. The reference integrated cell is
+F1=.5, F2=12, F3=300, F4=1, F5=1, and F6=uniform. Nearest Store uses Manhattan
+distance; ties choose the first Store. F4 and F5 multiply each order's drawn
+preparation duration before it is rounded up to whole-minute ticks.
 
 `--demand-csv` supplies normalized hourly shares; multiplying every CSV weight
 does not change the daily total. Use the count arguments for total demand.
-All conditions within a replication share food arrivals, order attributes,
-initial positions and driver activation permutations. Conditions with the same
-seed are dependent day-block observations, not additional independent
-replications. Potential grocery is instantiated only for integrated orders,
-following Store → Restaurant → Customer.
+All conditions within a replication use one pre-drawn maximum-size day block:
+450 potential orders and 15 potential Drivers. Lower-demand cells select evenly
+spaced potential orders in chronological order so selected arrivals span the
+day; lower-fleet cells use the corresponding prefix of Driver positions and
+filter the shared activation permutation. Conditions with the same seed are
+dependent day-block observations, not additional independent replications.
+Potential grocery is instantiated only for integrated orders, following Store
+→ Restaurant → Customer.
 
 Outputs under `output/experiments` include one scenario per replication;
 `run_summaries.csv`, `paired_differences.csv`, `paired_statistics.csv`,
@@ -86,8 +84,8 @@ the experiment configuration, seed and scenario progress, the start and final
 KPI summary of every condition, failures with a traceback, completion of every
 replication, and final output location. Detailed per-tick and per-agent audit
 data remain in the CSV exports rather than being duplicated into the text log.
-Each contrast subtracts the common `p=0` control
-at the same replication. Pointwise 95% bootstrap
+Each contrast subtracts the `p=0` control matched on F2, F3, and F4 at the same
+replication. Pointwise 95% bootstrap
 intervals resample whole day pairs separately for each condition. `paired_statistics.csv`
 also performs a two-sided paired significance test at `alpha=0.05` on each vector
 of replication-level differences. Shapiro–Wilk selects a paired t-test when
@@ -95,8 +93,8 @@ normality is not rejected and Wilcoxon signed-rank otherwise. Raw p-values are
 reported for all eligible metrics; Holm-adjusted p-values and decisions cover
 the primary-metric family within each condition. At least three observed pairs
 are required for a significance test. The table also reports paired Cohen's
-`d_z` when its standard deviation is nonzero. Columns include
-`condition_id`, `factor`, all four factor levels, and `baseline_condition_id`.
+`d_z` when its standard deviation is nonzero. Columns include `Index`,
+`condition_id`, all six factor levels, and `baseline_condition_id`.
 `sensitivity_effects.csv` subtracts the reference condition's paired delta from
 each alternative condition's paired delta within the same replication. This is
 the direct sensitivity effect and is written when sensitivity alternatives exist.
@@ -297,7 +295,9 @@ revenue/profit. Rumus pajak dan revenue tetap mengikuti asumsi model PDF.
 
 Metadata standalone menggunakan `schema_version: 7`; run dengan shared experiment
 scenario menggunakan skema 8. Manifest controller menggunakan
-`experiment_schema_version: 13`. Versi 13 mengganti seluruh metrik waktu P90
+`experiment_schema_version: 14`. Versi 14 mencatat desain F1–F6, 729 sel
+integrated dan 27 kontrol yang dicocokkan serta indeks skenario per mode.
+Versi 13 mengganti seluruh metrik waktu P90
 dengan mean aritmetika atas observasi order yang tersedia. Versi 12 menambahkan jumlah Store ke desain
 faktorial penuh 3 x 3 x 3 dan menggunakan posisi Store bertingkat; versi 11
 mengubah probabilitas integrasi dan kebijakan Store menjadi faktorial; versi 10 menambahkan taksonomi KPI berdasarkan

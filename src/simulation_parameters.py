@@ -66,12 +66,12 @@ DRIVER_DELIVERY_FEE_SHARE = Decimal("1") - DRIVER_PLATFORM_SHARE
 # proceeds (item value plus modeled tax). It is not an official Grab tariff.
 MERCHANT_PLATFORM_SHARE = Decimal("0.1781025272727272727272727273")
 
-# Paired experiment defaults. These baseline values and sensitivity grids were
-# confirmed for the final experiment design. For paired comparisons,
-# P_INTEGRATION must be > 0.
+# Paired F1-F6 full-factorial experiment levels.
 DEFAULT_REPLICATIONS = 30
-DEFAULT_PROBABILITY_VALUES = "0.22,0.44,0.66"
-DEFAULT_STORE_COUNT_VALUES = "10,15,20"
+DEFAULT_PROBABILITY_VALUES = "0.2,0.5,0.8"
+DEFAULT_DRIVER_COUNT_VALUES = "9,12,15"
+DEFAULT_DAILY_ORDER_VALUES = "150,300,450"
+DEFAULT_PREPARATION_MULTIPLIERS = "0.75,1.0,1.25"
 DEFAULT_STORE_SELECTION_VALUES = "uniform,nearest_restaurant,nearest_customer"
 BOOTSTRAP_RESAMPLES = 10000
 BOOTSTRAP_QUANTILES = (0.025, 0.975)

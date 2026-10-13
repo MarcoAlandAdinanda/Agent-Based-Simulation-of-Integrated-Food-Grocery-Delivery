@@ -2,15 +2,16 @@
 
 The editable source is `Integrated_Food_Grocery_Delivery_Model_Documentation.tex` in this directory. It contains the complete document, native TikZ diagrams, historical review findings, 39-test evidence index, and 28-row traceability matrix. No extracted PDF images or generated include files are required to build it.
 
-The current-code edition documents the implemented paired full-factorial controller. It crosses every positive integration-probability level with every Grocery Store count and Store-selection policy while holding the preparation multipliers at 1 and the supplied daily demand and Driver count fixed across conditions. The 13 and 17 September validation notes are explicitly historical.
+The current-code edition documents the paired F1-F6 full factorial: 729 integrated cells plus 27 matched food-only controls per replication. The six factors are integration probability, active Driver count, daily demand, Restaurant preparation multiplier, Grocery preparation multiplier, and Grocery Store selection. The 13 and 17 September validation notes are explicitly historical.
 
 KPI documentation is organized by measured subject: Customer, Driver, Merchant,
 Platform, Environment and System. Research questions select outcomes across
 those subjects but are not used as KPI ownership categories. Experiment schema
-13 retains the same taxonomy in the manifest and long-form statistical tables
-and uses arithmetic means rather than P90 for all order-level time metrics.
+14 retains the same taxonomy in the manifest and long-form statistical tables,
+adds F1-F6 condition indexing, and uses arithmetic means rather than P90 for all
+order-level time metrics.
 
-The current PDF is compiled directly from the complete English LaTeX source with Tectonic 0.17.0, retaining the original article layout, Latin Modern typography, mathematical notation, tables and native TikZ diagrams. The compiler now runs on this host; the build downloaded missing Latin Modern font resources into the project-local cache. The earlier fallback PDF is preserved as `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_factorial_20260918.pdf`.
+The PDF is compiled from the complete English LaTeX source with Tectonic 0.17.0, retaining the article layout, Latin Modern typography, mathematical notation, tables and native TikZ diagrams. The previous edition is preserved as `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_f1_f6_20261013.pdf`; the earlier fallback remains at `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_factorial_20260918.pdf`.
 
 The historical 17 September fallback can still be reproduced with `source/build_paired_revision_fallback.py`; it is not the build path for the current document. That script reads the pre-paired backup and writes to `tmp/pdfs/documentation_build`. The current native build is staged separately under `tmp/pdfs/factorial_build` before visual inspection and publication.
 
@@ -82,23 +83,19 @@ Copy-Item -LiteralPath `
 
 Rebuilding changes PDF bytes and therefore the SHA-256 stored in metadata for newly constructed models. Existing simulation exports retain their original hash. This edition changes the delivery-tariff and payout mechanism and advances engine metadata to standalone schema 3 / paired-scenario schema 4. Distance policies, financial parameters and the PDF hash distinguish old and new model runs. Byte-identical PDF builds are not claimed.
 
-## Current-code validation (27 September 2026)
+## Historical validation (27 September 2026)
 
-The complete suite passed **50 tests** in the available project environment, with the dependency
-versions recorded below. Controller acceptance covers scenario dimensions,
-shared food inputs and Driver activation, fixed reference preparation multipliers, all three
-Store-selection rules, deterministic ties, the common food-only baseline,
-paired arithmetic, bootstrap intervals, paired test selection, Holm correction
-and Reset. It also verifies that experiment and service-level outputs contain
-the mean time metrics and no fields prefixed with `p90_`. This is software validation,
-not the full research experiment with 840 default sensitivity runs.
+The previous controller suite passed **50 tests** in the available project environment,
+with the dependency versions recorded below. It covered the earlier probability,
+Store-count and Store-selection grid. Its results do not validate the current
+F1–F6 design, which has 756 runs per replication.
 
-The current validation stack is Python 3.12.14, Mesa 3.5.1, NumPy 2.5.2,
+The recorded validation stack was Python 3.12.14, Mesa 3.5.1, NumPy 2.5.2,
 SciPy 1.18.1, pandas 3.0.5 and Matplotlib 3.11.1.
 
-The native LaTeX build has no compilation warnings, unresolved references or
-overfull boxes. All pages were rendered with PDFium and inspected, including
-full-size checks of the new experiment tables, equations and TikZ flowchart.
+The September native LaTeX build had no compilation warnings, unresolved references or
+overfull boxes. Its pages were rendered with PDFium and inspected, including
+full-size checks of the then-current experiment tables, equations and TikZ flowchart.
 The pre-factorial PDF is preserved separately; historical backups are unchanged.
 After publication, a two-replication experiment at 24 daily orders and two
 Drivers produced four complete seven-file exports. Their row counts, population

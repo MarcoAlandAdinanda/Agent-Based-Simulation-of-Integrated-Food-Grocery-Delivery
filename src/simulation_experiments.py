@@ -1,7 +1,7 @@
-"""Paired full-factorial experiment of integration mechanisms.
+"""Paired F1-F6 full-factorial experiment of integration mechanisms.
 
 Example:
-    python -B src/simulation_experiments.py --p-integrated 0.5 --replications 30 --sensitivity
+    python -B src/simulation_experiments.py --replications 30 --summary-only
 """
 
 from __future__ import annotations
@@ -26,7 +26,8 @@ if __package__:
                                     IntegratedDeliveryModel, SimulationConfig, build_experiment_scenario)
     from .simulation_parameters import (
         DEFAULT_REPLICATIONS, DEFAULT_SEED, P_INTEGRATION, DEFAULT_PROBABILITY_VALUES,
-        DEFAULT_STORE_COUNT_VALUES, DEFAULT_STORE_SELECTION_VALUES, BOOTSTRAP_RESAMPLES,
+        DEFAULT_DRIVER_COUNT_VALUES, DEFAULT_DAILY_ORDER_VALUES, DEFAULT_PREPARATION_MULTIPLIERS,
+        DEFAULT_STORE_SELECTION_VALUES, BOOTSTRAP_RESAMPLES,
         BOOTSTRAP_QUANTILES, BOOTSTRAP_SEED_BASE, DEFAULT_VISUALIZER_INTERVAL_MS,
         SIGNIFICANCE_ALPHA,
     )
@@ -35,7 +36,8 @@ else:
                                    IntegratedDeliveryModel, SimulationConfig, build_experiment_scenario)
     from simulation_parameters import (
         DEFAULT_REPLICATIONS, DEFAULT_SEED, P_INTEGRATION, DEFAULT_PROBABILITY_VALUES,
-        DEFAULT_STORE_COUNT_VALUES, DEFAULT_STORE_SELECTION_VALUES, BOOTSTRAP_RESAMPLES,
+        DEFAULT_DRIVER_COUNT_VALUES, DEFAULT_DAILY_ORDER_VALUES, DEFAULT_PREPARATION_MULTIPLIERS,
+        DEFAULT_STORE_SELECTION_VALUES, BOOTSTRAP_RESAMPLES,
         BOOTSTRAP_QUANTILES, BOOTSTRAP_SEED_BASE, DEFAULT_VISUALIZER_INTERVAL_MS,
         SIGNIFICANCE_ALPHA,
     )
@@ -219,28 +221,55 @@ def _read_store_counts(values: str, reference: int) -> list[int]:
 
 
 def _conditions(args: argparse.Namespace) -> list[dict]:
-    probabilities = _read_probabilities(args)
-    store_values = _read_store_selections(args.store_selection_values) if args.sensitivity else ["uniform"]
-    store_counts = (_read_store_counts(args.store_count_values, args.num_stores)
-                    if args.sensitivity else [args.num_stores])
-    conditions = [
-        {"condition_id": "baseline", "factor": "baseline", "p_integration": 0.0,
-         "food_preparation_multiplier": 1.0, "grocery_preparation_multiplier": 1.0,
-         "num_stores": args.num_stores, "store_selection": "uniform"}
-    ]
+    """Build the agreed 3^6 F1-F6 design and matched food-only controls."""
+    probabilities = [float(value) for value in DEFAULT_PROBABILITY_VALUES.split(",")]
+    drivers = [int(value) for value in DEFAULT_DRIVER_COUNT_VALUES.split(",")]
+    demands = [int(value) for value in DEFAULT_DAILY_ORDER_VALUES.split(",")]
+    preparation = [float(value) for value in DEFAULT_PREPARATION_MULTIPLIERS.split(",")]
+    selections = DEFAULT_STORE_SELECTION_VALUES.split(",")
+    conditions: list[dict] = []
     for probability in probabilities:
-        for num_stores in store_counts:
-            for store_selection in store_values:
+        for num_drivers in drivers:
+            for daily_customers in demands:
+                for food_multiplier in preparation:
+                    for grocery_multiplier in preparation:
+                        for store_selection in selections:
+                            index = len(conditions) + 1
+                            condition_id = (f"f1_{probability:g}_f2_{num_drivers}_f3_{daily_customers}_"
+                                            f"f4_{food_multiplier:g}_f5_{grocery_multiplier:g}_f6_{store_selection}")
+                            conditions.append({
+                                "index": index, "condition_id": condition_id,
+                                "factor": "factorial_cell", "p_integration": probability,
+                                "daily_customers": daily_customers, "num_drivers": num_drivers,
+                                "food_preparation_multiplier": food_multiplier,
+                                "grocery_preparation_multiplier": grocery_multiplier,
+                                "num_stores": args.num_stores, "store_selection": store_selection,
+                            })
+    # p=0 controls are shared across F5 and F6, which have no effect without
+    # integrated orders. Match each treatment on fleet, demand, and food prep.
+    control_index = 0
+    for num_drivers in drivers:
+        for daily_customers in demands:
+            for food_multiplier in preparation:
+                control_index += 1
                 conditions.append({
-                    "condition_id": f"p_{probability:g}_stores_{num_stores}_{store_selection}",
-                    "factor": "factorial_cell",
-                    "p_integration": probability,
-                    "food_preparation_multiplier": 1.0,
+                    "index": control_index,
+                    "condition_id": f"control_p0_f2_{num_drivers}_f3_{daily_customers}_f4_{food_multiplier:g}",
+                    "factor": "integration_control", "p_integration": 0.0,
+                    "daily_customers": daily_customers, "num_drivers": num_drivers,
+                    "food_preparation_multiplier": food_multiplier,
                     "grocery_preparation_multiplier": 1.0,
-                    "num_stores": num_stores,
-                    "store_selection": store_selection,
+                    "num_stores": args.num_stores, "store_selection": "uniform",
                 })
     return conditions
+
+
+def _control_condition_id(condition: dict) -> str:
+    return (f"control_p0_f2_{condition['num_drivers']}_f3_{condition['daily_customers']}_"
+            f"f4_{condition['food_preparation_multiplier']:g}")
+
+
+REFERENCE_CONDITION_ID = "f1_0.5_f2_12_f3_300_f4_1_f5_1_f6_uniform"
 
 
 def _bootstrap_interval(differences: list[float], seed: int) -> tuple[float | None, float | None]:
@@ -321,6 +350,8 @@ def run_experiment(args: argparse.Namespace) -> Path:
     if args.seed_start < 0:
         raise ValueError("--seed-start must be nonnegative.")
     conditions = _conditions(args)
+    factorial_conditions = [condition for condition in conditions if condition["p_integration"] > 0]
+    control_conditions = [condition for condition in conditions if condition["p_integration"] == 0]
     demand_csv = Path(args.demand_csv).expanduser().resolve()
     if not demand_csv.is_file():
         raise ValueError(f"Demand CSV does not exist: {demand_csv}")
@@ -339,11 +370,12 @@ def run_experiment(args: argparse.Namespace) -> Path:
     logger = _build_run_logger(output_dir)
     logger.info(
         "experiment_started output_dir=%s replications=%d conditions=%d model_runs=%d "
-        "seed_start=%d daily_customers=%d num_drivers=%d p_integrated=%g sensitivity=%s "
+        "seed_start=%d max_daily_customers=%d max_num_drivers=%d "
         "summary_only=%s demand_csv=%s demand_sha256=%s",
         output_dir, args.replications, len(conditions), args.replications * len(conditions),
-        args.seed_start, args.daily_customers, args.num_drivers, args.p_integrated,
-        args.sensitivity, args.summary_only, demand_csv, _file_sha256(demand_csv),
+        args.seed_start, max(c["daily_customers"] for c in conditions),
+        max(c["num_drivers"] for c in conditions),
+        args.summary_only, demand_csv, _file_sha256(demand_csv),
     )
 
     raw_rows: list[dict] = []
@@ -355,8 +387,8 @@ def run_experiment(args: argparse.Namespace) -> Path:
         logger.info("replication_started replication=%d seed=%d", replication, seed)
         try:
             scenario = build_experiment_scenario(
-                seed, demand_csv, args.daily_customers, args.num_drivers,
-                max(condition["num_stores"] for condition in conditions),
+                seed, demand_csv, max(c["daily_customers"] for c in conditions),
+                max(c["num_drivers"] for c in conditions), args.num_stores,
             )
         except Exception:
             logger.exception("scenario_failed replication=%d seed=%d", replication, seed)
@@ -373,14 +405,16 @@ def run_experiment(args: argparse.Namespace) -> Path:
         for condition in conditions:
             logger.info(
                 "condition_started replication=%d seed=%d condition_id=%s factor=%s "
-                "p_integration=%g food_multiplier=%g grocery_multiplier=%g store_selection=%s",
+                "p_integration=%g daily_customers=%d num_drivers=%d food_multiplier=%g "
+                "grocery_multiplier=%g store_selection=%s",
                 replication, seed, condition["condition_id"], condition["factor"],
-                condition["p_integration"], condition["food_preparation_multiplier"],
+                condition["p_integration"], condition["daily_customers"], condition["num_drivers"],
+                condition["food_preparation_multiplier"],
                 condition["grocery_preparation_multiplier"], condition["store_selection"],
             )
             config = SimulationConfig(
                 p_integration=condition["p_integration"], seed=seed, demand_csv=demand_csv,
-                daily_customers=args.daily_customers, num_drivers=args.num_drivers,
+                daily_customers=condition["daily_customers"], num_drivers=condition["num_drivers"],
                 num_stores=condition["num_stores"],
                 food_preparation_multiplier=condition["food_preparation_multiplier"],
                 grocery_preparation_multiplier=condition["grocery_preparation_multiplier"],
@@ -399,9 +433,9 @@ def run_experiment(args: argparse.Namespace) -> Path:
                     replication, seed, condition["condition_id"],
                 )
                 raise
-            metrics = _metric_values(summary, args.num_drivers)
+            metrics = _metric_values(summary, condition["num_drivers"])
             row = {"replication": replication, "seed": seed, "scenario_sha256": scenario.sha256,
-                   "daily_customers": args.daily_customers, "num_drivers": args.num_drivers, **condition,
+                   **condition,
                    "run_dir": str(run_path.relative_to(output_dir)) if run_path else "",
                    "generated_orders": summary["generated_orders"],
                    "integrated_orders": summary["integrated_orders"],
@@ -426,18 +460,14 @@ def run_experiment(args: argparse.Namespace) -> Path:
                 summary["emission_units"], summary["emission_intensity_per_service_unit"],
                 str(run_path.relative_to(output_dir)) if run_path else "summary-only",
             )
-        for condition in conditions:
-            if condition["p_integration"] == 0:
-                continue
+        for condition in factorial_conditions:
             treatment = by_condition[condition["condition_id"]]
-            baseline_id = "baseline"
+            baseline_id = _control_condition_id(condition)
             baseline = by_condition[baseline_id]
             pair_row = {"replication": replication, "seed": seed,
                         "scenario_sha256": scenario.sha256,
-                        "daily_customers": args.daily_customers, "num_drivers": args.num_drivers,
                         **condition, "baseline_condition_id": baseline_id,
-                        "primary_comparison": condition["condition_id"] ==
-                        f"p_{args.p_integrated:g}_stores_{args.num_stores}_uniform"}
+                        "primary_comparison": condition["condition_id"] == REFERENCE_CONDITION_ID}
             for metric in METRICS:
                 before, after = baseline[metric], treatment[metric]
                 pair_row[f"baseline_{metric}"] = before
@@ -466,14 +496,10 @@ def run_experiment(args: argparse.Namespace) -> Path:
             })
             pair_rows.append(pair_row)
         print(f"Replication {replication}/{args.replications}: seed {seed}, "
-              f"p=0 completed {by_condition['baseline']['completed_orders']}, "
-              f"reference completed "
-              f"{by_condition[f'p_{args.p_integrated:g}_stores_{args.num_stores}_uniform']['completed_orders']}")
+              f"reference completed {by_condition[REFERENCE_CONDITION_ID]['completed_orders']}")
         logger.info(
-            "replication_completed replication=%d seed=%d baseline_completed=%d "
-            "reference_integrated_completed=%d",
-            replication, seed, by_condition["baseline"]["completed_orders"],
-            by_condition[f"p_{args.p_integrated:g}_stores_{args.num_stores}_uniform"]["completed_orders"],
+            "replication_completed replication=%d seed=%d reference_integrated_completed=%d",
+            replication, seed, by_condition[REFERENCE_CONDITION_ID]["completed_orders"],
         )
 
     raw_columns = list(raw_rows[0])
@@ -491,9 +517,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
             lower, upper = _bootstrap_interval(differences, BOOTSTRAP_SEED_BASE + metric_index +
                                                sum(ord(ch) for ch in condition["condition_id"]))
             statistical_rows.append({
-                "daily_customers": args.daily_customers, "num_drivers": args.num_drivers,
-                **condition, "primary_comparison": condition["condition_id"] ==
-                f"p_{args.p_integrated:g}_stores_{args.num_stores}_uniform",
+                **condition, "primary_comparison": condition["condition_id"] == REFERENCE_CONDITION_ID,
                 "metric": metric,
                 "subject": _kpi_subject(metric),
                 "primary_metric": metric in PRIMARY_METRICS,
@@ -515,9 +539,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
             lower, upper = _bootstrap_interval(values, BOOTSTRAP_SEED_BASE + 200_000 + metric_index +
                                                sum(ord(ch) for ch in condition["condition_id"]))
             emission_statistical_rows.append({
-                "daily_customers": args.daily_customers, "num_drivers": args.num_drivers,
-                **condition, "primary_comparison": condition["condition_id"] ==
-                f"p_{args.p_integrated:g}_stores_{args.num_stores}_uniform",
+                **condition, "primary_comparison": condition["condition_id"] == REFERENCE_CONDITION_ID,
                 "metric": metric, "subject": _kpi_subject(metric), "observed_pairs": len(values),
                 "mean_value": float(np.mean(values)) if values else None,
                 "ci95_lower": lower, "ci95_upper": upper,
@@ -535,9 +557,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
             lower, upper = _bootstrap_interval(values, BOOTSTRAP_SEED_BASE + 300_000 + metric_index +
                                                sum(ord(ch) for ch in condition["condition_id"]))
             service_level_rows.append({
-                "daily_customers": args.daily_customers, "num_drivers": args.num_drivers,
-                **condition, "primary_comparison": condition["condition_id"] ==
-                f"p_{args.p_integrated:g}_stores_{args.num_stores}_uniform",
+                **condition, "primary_comparison": condition["condition_id"] == REFERENCE_CONDITION_ID,
                 "metric": metric,
                 "subject": _kpi_subject(metric),
                 "primary_integrated_experience_metric": metric in (
@@ -549,7 +569,7 @@ def run_experiment(args: argparse.Namespace) -> Path:
     _write_csv(output_dir / "service_level_statistics.csv", service_level_rows,
                list(service_level_rows[0]))
 
-    reference_id = f"p_{args.p_integrated:g}_stores_{args.num_stores}_uniform"
+    reference_id = REFERENCE_CONDITION_ID
     pairs_by_key = {(row["replication"], row["condition_id"]): row for row in pair_rows}
     sensitivity_rows = []
     for condition in conditions:
@@ -564,9 +584,12 @@ def run_experiment(args: argparse.Namespace) -> Path:
                     changes.append(alternative - reference)
             lower, upper = _bootstrap_interval(changes, BOOTSTRAP_SEED_BASE + 100_000 + metric_index +
                                                sum(ord(ch) for ch in condition["condition_id"]))
-            sensitivity_rows.append({"condition_id": condition["condition_id"],
+            sensitivity_rows.append({"index": condition["index"],
+                                     "condition_id": condition["condition_id"],
                                      "reference_condition_id": reference_id, "factor": condition["factor"],
                                      "p_integration": condition["p_integration"],
+                                     "daily_customers": condition["daily_customers"],
+                                     "num_drivers": condition["num_drivers"],
                                      "food_preparation_multiplier": condition["food_preparation_multiplier"],
                                      "grocery_preparation_multiplier": condition["grocery_preparation_multiplier"],
                                      "num_stores": condition["num_stores"],
@@ -580,24 +603,30 @@ def run_experiment(args: argparse.Namespace) -> Path:
         _write_csv(output_dir / "sensitivity_effects.csv", sensitivity_rows, list(sensitivity_rows[0]))
 
     manifest = {
-        "experiment_schema_version": 13,
+        "experiment_schema_version": 14,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
-        "baseline_p": 0.0, "integrated_p": args.p_integrated,
-        "probabilities": sorted({c["p_integration"] for c in conditions if c["p_integration"] > 0}),
+        "baseline_p": 0.0, "integrated_p": 0.5,
+        "probabilities": sorted({c["p_integration"] for c in factorial_conditions}),
+        "driver_levels": sorted({c["num_drivers"] for c in factorial_conditions}),
+        "daily_order_levels": sorted({c["daily_customers"] for c in factorial_conditions}),
+        "food_preparation_multipliers": sorted({c["food_preparation_multiplier"] for c in factorial_conditions}),
+        "grocery_preparation_multipliers": sorted({c["grocery_preparation_multiplier"] for c in factorial_conditions}),
         "store_selections": list(dict.fromkeys(
             c["store_selection"] for c in conditions if c["p_integration"] > 0
         )),
-        "store_counts": sorted({c["num_stores"] for c in conditions if c["p_integration"] > 0}),
-        "sensitivity": args.sensitivity, "conditions": conditions,
-        "reference_daily_customers": args.daily_customers, "reference_num_drivers": args.num_drivers,
+        "store_counts": [args.num_stores],
+        "sensitivity": True, "conditions": conditions,
+        "factorial_cell_count": len(factorial_conditions),
+        "integration_control_count": len(control_conditions),
+        "reference_daily_customers": 300, "reference_num_drivers": 12,
         "reference_num_stores": args.num_stores,
-        "design": ("full factorial of positive integration probabilities, Store counts, and Store-selection policies, "
-                   "plus one common p=0 food-only control; paired within replication"),
+        "design": ("3^6 full factorial of F1-F6, plus matched p=0 controls crossed over F2, F3, and F4; "
+                   "paired within replication"),
         "model_runs": len(raw_rows), "scenario_count": len(scenario_records),
-        "scenario_generator": "factorial-v1; separate position streams for drivers, restaurants and stores",
-        "grid_interpretation": ("Every positive integration-probability level is crossed with every "
-                                "Store count and Store-selection policy; Store positions are nested prefixes; "
-                                "preparation multipliers remain fixed at 1."),
+        "scenario_generator": "factorial-v2; common maximum-demand orders, fleet, and separate position streams",
+        "grid_interpretation": ("F1=.2/.5/.8; F2=9/12/15; F3=150/300/450; F4/F5=.75/1/1.25; "
+                                "F6=uniform/nearest_restaurant/nearest_customer. Matched p=0 controls share F2, F3, F4; "
+                                "F5 and F6 are held at 1 and uniform for those controls."),
         "replications": args.replications, "seed_start": args.seed_start,
         "demand_csv": str(demand_csv), "demand_sha256": _file_sha256(demand_csv),
         "engine_sha256": _file_sha256(Path(__file__).with_name("simulation_engine.py")),
@@ -643,10 +672,9 @@ def run_experiment(args: argparse.Namespace) -> Path:
             from .simulation_visualizer import GridVisualizer
         else:
             from simulation_visualizer import GridVisualizer
-        probability = 0.0 if args.visualize_condition == "baseline" else args.p_integrated
+        probability = 0.0 if args.visualize_condition == "baseline" else 0.5
         model = IntegratedDeliveryModel(
-            SimulationConfig(probability, visualize_scenario.seed, demand_csv, args.daily_customers,
-                             args.num_drivers, args.num_stores),
+            SimulationConfig(probability, visualize_scenario.seed, demand_csv, 300, 12, args.num_stores),
             scenario=visualize_scenario,
         )
         GridVisualizer(model, interval_ms=args.interval_ms,
@@ -655,32 +683,17 @@ def run_experiment(args: argparse.Namespace) -> Path:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Run paired ABM replications and a full-factorial sensitivity design.")
-    parser.add_argument("--p-integrated", type=float, default=P_INTEGRATION,
-                        required=P_INTEGRATION is None,
-                        help="Primary integration probability; 0 < p <= 1. Required when P_INTEGRATION is None.")
+    parser = argparse.ArgumentParser(description="Run the paired F1-F6 full-factorial ABM experiment.")
     parser.add_argument("--replications", type=int, default=DEFAULT_REPLICATIONS)
     parser.add_argument("--seed-start", type=int, default=DEFAULT_SEED)
     parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
-    parser.add_argument("--daily-customers", type=int, default=DAILY_CUSTOMERS,
-                        help="Fixed daily food-order count for every condition.")
-    parser.add_argument("--num-drivers", type=int, default=NUM_DRIVERS,
-                        help="Fixed driver count for every condition.")
     parser.add_argument("--num-stores", type=int, default=NUM_STORES,
-                        help="Reference Grocery Store count.")
+                        help="Fixed Grocery Store count (not an experimental factor).")
     parser.add_argument("--output-dir", type=Path)
-    parser.add_argument("--sensitivity", action="store_true",
-                        help="Cross integration-probability and grocery Store-selection levels as a full factorial.")
-    parser.add_argument("--p-values", default=DEFAULT_PROBABILITY_VALUES,
-                        help="Comma-separated positive sensitivity probabilities; reference p is always included.")
-    parser.add_argument("--store-selection-values", default=DEFAULT_STORE_SELECTION_VALUES,
-                        help="Comma-separated store selection rules; uniform is always included.")
-    parser.add_argument("--store-count-values", default=DEFAULT_STORE_COUNT_VALUES,
-                        help="Comma-separated positive Store counts; reference count is always included.")
     parser.add_argument("--summary-only", action="store_true",
                         help="Skip detailed seven-file exports for each run.")
     parser.add_argument("--visualize-replication", type=int,
-                        help="After the batch, display this one-based replication at the reference demand and fleet.")
+        help="After the batch, display this one-based replication at the reference 300-order, 12-Driver cell.")
     parser.add_argument("--visualize-condition", choices=("baseline", "integrated"),
                         default="integrated")
     parser.add_argument("--interval-ms", type=int, default=DEFAULT_VISUALIZER_INTERVAL_MS)

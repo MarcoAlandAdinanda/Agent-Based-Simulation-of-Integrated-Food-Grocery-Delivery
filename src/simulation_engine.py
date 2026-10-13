@@ -578,6 +578,7 @@ class IntegratedDeliveryModel(mesa.Model):
         self.active_orders: dict[int, Order] = {}
         self.customers: dict[int, Customer] = {}
         self.kpi_records: list[dict] = []
+        self._scenario_orders = None
         self.last_driver_activation_order: tuple[int, ...] = ()
         self.platform_revenue = ZERO
         csv_bytes = config.demand_csv.read_bytes()
@@ -598,7 +599,9 @@ class IntegratedDeliveryModel(mesa.Model):
             self.hourly_demand, self.demand_schedule = build_demand_schedule(
                 self.hourly_weights, self.rng, config.daily_customers)
         else:
-            self.demand_schedule = list(scenario.demand_schedule)
+            self.demand_schedule = [0] * HORIZON
+            for order in self._scenario_orders:
+                self.demand_schedule[order.created_tick] += 1
             self.hourly_demand = [sum(self.demand_schedule[h * 60:(h + 1) * 60]) for h in range(24)]
         self.specification_sha256 = (hashlib.sha256(SPECIFICATION_PDF.read_bytes()).hexdigest()
                                      if SPECIFICATION_PDF.is_file() else None)
@@ -606,19 +609,25 @@ class IntegratedDeliveryModel(mesa.Model):
     def _validate_scenario(self, scenario: ExperimentScenario) -> None:
         if scenario.seed != self.config.seed or scenario.demand_sha256 != self.demand_sha256:
             raise ValueError("Scenario seed or demand CSV hash does not match configuration.")
-        if (len(scenario.driver_positions) != self.config.num_drivers
+        if (len(scenario.driver_positions) < self.config.num_drivers
                 or len(scenario.restaurant_positions) != NUM_RESTAURANTS
                 or len(scenario.store_positions) < self.config.num_stores
                 or len(scenario.demand_schedule) != HORIZON
-                or sum(scenario.demand_schedule) != self.config.daily_customers
-                or len(scenario.orders) != self.config.daily_customers
+                or sum(scenario.demand_schedule) != len(scenario.orders)
+                or len(scenario.orders) < self.config.daily_customers
                 or len(scenario.driver_permutations) != HORIZON):
             raise ValueError("Scenario dimensions do not match the model configuration.")
         ticks = [t for t, n in enumerate(scenario.demand_schedule) for _ in range(n)]
         if any(o.created_tick != t for o, t in zip(scenario.orders, ticks)):
             raise ValueError("Scenario order creation ticks do not match demand schedule.")
-        if any(sorted(p) != list(range(self.config.num_drivers)) for p in scenario.driver_permutations):
+        if any(sorted(p) != list(range(len(scenario.driver_positions)))
+               for p in scenario.driver_permutations):
             raise ValueError("Scenario contains an invalid driver permutation.")
+        count = self.config.daily_customers
+        total = len(scenario.orders)
+        indices = [min(total - 1, ((2 * i + 1) * total) // (2 * count)) for i in range(count)]
+        self._scenario_orders = tuple(sorted((scenario.orders[i] for i in indices),
+                                             key=lambda order: order.created_tick))
 
     @property
     def finished(self) -> bool:
@@ -652,7 +661,7 @@ class IntegratedDeliveryModel(mesa.Model):
     def _create_order(self) -> Order:
         """PDF §1.5,1.10,1.15: one customer, one order, independently drawn components."""
         customer = Customer(self)
-        exogenous = (self.experiment_scenario.orders[len(self.orders)]
+        exogenous = (self._scenario_orders[len(self.orders)]
                      if self.experiment_scenario is not None else None)
         self.grid.place_agent(customer, exogenous.customer_pos if exogenous else self._random_position())
         if exogenous is None:
@@ -747,7 +756,8 @@ class IntegratedDeliveryModel(mesa.Model):
             customer.step()
         for merchant in (*self.stores, *self.restaurants):
             merchant.step()
-        permutation = (self.experiment_scenario.driver_permutations[tick]
+        permutation = (tuple(i for i in self.experiment_scenario.driver_permutations[tick]
+                             if i < len(self.drivers))
                        if self.experiment_scenario is not None
                        else self.rng.permutation(len(self.drivers)))
         activation = [self.drivers[int(i)] for i in permutation]
