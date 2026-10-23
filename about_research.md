@@ -2,7 +2,7 @@
 
 ## Latar Belakang dan Tujuan
 
-Penelitian ini bertujuan mengevaluasi apakah penambahan layanan grocery ke dalam operasi *food delivery* yang sudah berjalan dapat meningkatkan produktivitas operasional, serta mengidentifikasi trade-off yang ditimbulkannya terhadap emisi karbon dan tingkat layanan (*service level*).
+Penelitian ini bertujuan membandingkan mode *food-only* dan *integrated* dari empat aspek: produktivitas, ekonomi, tingkat layanan (*service level*), dan emisi.
 
 Integrasi yang dimaksud adalah pemenuhan kebutuhan food dan grocery melalui satu rangkaian layanan terintegrasi. Kondisi pembanding atau baseline penelitian adalah sistem *food-only*, yaitu kondisi awal sebelum layanan grocery ditambahkan. Penelitian ini tidak membandingkan sistem terintegrasi dengan dua layanan food dan grocery yang dioperasikan secara terpisah.
 
@@ -19,30 +19,24 @@ KPI diklasifikasikan berdasarkan subjek yang kinerja, pengalaman, sumber daya, a
 | **Environment** | Emisi total, intensitas emisi, emisi per order/output, dan efek emisi marginal. |
 | **System** | Output lintas-subjek seperti total completed service units dan perubahan output layanan. |
 
-Satu KPI memiliki tepat satu subjek kanonis. *Research question* menggunakan satu atau beberapa KPI dari klasifikasi tersebut sebagai lensa analisis. Dengan demikian, RQ tetap menentukan kontrast, interpretasi, dan pengujian statistik, tetapi tidak menjadi kategori pemilik KPI. Sebagai contoh, Sub-RQ kinerja operasional menggunakan KPI Driver dan System, sedangkan Sub-RQ service level menggunakan KPI Customer serta KPI tunggu pickup milik Driver.
+Satu KPI memiliki tepat satu subjek kanonis. *Research question* menggunakan satu atau beberapa KPI dari klasifikasi tersebut sebagai lensa analisis. Dengan demikian, RQ tetap menentukan kontrast, interpretasi, dan pengujian statistik, tetapi tidak menjadi kategori pemilik KPI. Sebagai contoh, RQ produktivitas menggunakan KPI Driver dan System, RQ ekonomi menggunakan KPI Platform, Driver, dan Merchant, sedangkan RQ service level menggunakan KPI Customer serta KPI tunggu pickup milik Driver.
 
 Waktu tunggu pickup diklasifikasikan sebagai KPI Driver karena observasinya menghitung aktivasi Driver yang menunggu handover di Merchant. Dampaknya terhadap Customer tetap dapat digunakan dalam analisis service level tanpa mengubah subjek KPI. KPI Merchant dan status komponen terutama menjadi indikator diagnostik untuk menjelaskan perubahan KPI Customer dan Driver.
 
-## Research Question Utama
+## Research Questions
 
-> **RQ Utama:** Apakah penambahan layanan grocery ke dalam operasi *food delivery* melalui mekanisme integrasi dapat meningkatkan produktivitas operasional dibandingkan baseline *food-only*, dan bagaimana trade-off peningkatan tersebut terhadap emisi karbon dan *service level*?
+Penelitian ini memiliki empat research question yang setara, tanpa pembagian pertanyaan utama dan subpertanyaan.
 
-## Sub-Research Questions
+### RQ 1 — Produktivitas
 
-### Sub-RQ 1 — Kinerja Operasional
+> **RQ 1:** Bagaimana perbedaan produktivitas layanan antara mode *food-only* dan *integrated*?
 
-> **Sub-RQ 1:** Seberapa besar penambahan layanan grocery melalui mekanisme integrasi meningkatkan produktivitas operasional sistem dibandingkan baseline *food-only*?
-
-Aspek yang dapat digunakan untuk menilai kinerja operasional meliputi:
+Aspek yang digunakan untuk menilai produktivitas meliputi:
 
 - utilisasi Driver;
-- produktivitas Driver;
-- jumlah order atau komponen layanan yang diselesaikan;
-- waktu penyelesaian order;
-- waktu tunggu pada proses pickup;
-- jarak tempuh per unit layanan yang diselesaikan;
-- biaya operasional per unit layanan; dan
-- profit Driver per hari atau per unit layanan.
+- jumlah unit layanan yang diselesaikan;
+- unit layanan selesai per jam Driver; dan
+- unit layanan selesai per kilometer perjalanan.
 
 KPI produktivitas utama yang disepakati adalah jumlah unit layanan selesai per Driver-jam:
 
@@ -64,9 +58,46 @@ Perubahan produktivitas dilaporkan sebagai selisih absolut dan relatif terhadap 
 
 Utilisasi Driver tidak digunakan sebagai satu-satunya indikator karena utilisasi yang lebih tinggi juga dapat disebabkan oleh bertambahnya beban perjalanan atau waktu tunggu. KPI pendukung mencakup unit layanan selesai per busy Driver-hour dan per kilometer.
 
-### Sub-RQ 2 — Emisi Karbon
+### RQ 2 — Ekonomi
 
-> **Sub-RQ 2:** Bagaimana perubahan total emisi dan intensitas emisi ketika layanan grocery ditambahkan ke operasi *food delivery* melalui mekanisme integrasi dibandingkan baseline *food-only*?
+> **RQ 2:** Bagaimana perbedaan pendapatan platform, driver, dan merchant serta keuntungan driver antara mode *food-only* dan *integrated*?
+
+Indikator ekonomi yang dibandingkan adalah:
+
+- pendapatan Platform per order (`platform_revenue_per_order`);
+- pendapatan Driver per order (`driver_revenue_per_order`);
+- pendapatan Merchant per order (`merchant_revenue_per_order`);
+- keuntungan Driver per order (`driver_profit_per_order`); dan
+- keuntungan Driver per Driver (`driver_profit_per_driver`).
+
+Pendapatan Merchant merupakan gabungan pendapatan Restaurant dan Grocery Store. Keuntungan Driver dihitung sebagai pendapatan Driver setelah dikurangi biaya operasional perjalanan. Penyebut seluruh indikator per order adalah jumlah order yang dihasilkan dalam run, termasuk order batal dan belum selesai. Setiap indikator dibandingkan dengan definisi dan penyebut yang sama pada kedua mode.
+
+### RQ 3 — Service Level
+
+> **RQ 3:** Bagaimana perbedaan tingkat penyelesaian, pembatalan, dan waktu layanan antara mode *food-only* dan *integrated*?
+
+Aspek *service level* yang dapat dievaluasi meliputi:
+
+- completion rate;
+- cancellation rate;
+- unfinished-order rate pada akhir horizon simulasi;
+- rata-rata waktu penyelesaian dan waktu tunggu pickup pada order yang memiliki observasi lengkap.
+
+Evaluasi RQ 3 menggunakan pengujian statistik berpasangan. Setiap hasil skenario integrated dipasangkan dengan baseline *food-only* dari *seed*, permintaan, posisi awal, dan urutan aktivasi Driver yang sama. Untuk setiap KPI dihitung selisih (d_r=Y_{integrated,r}-Y_{food-only,r}), lalu diuji hipotesis dua arah (H_0): pusat selisih sama dengan nol, pada tingkat signifikansi α = 0,05. Uji Shapiro–Wilk diterapkan pada selisih antarpasangan. Jika normalitas tidak ditolak digunakan *paired t-test*; jika ditolak digunakan *Wilcoxon signed-rank test*. Untuk keluarga KPI utama dalam satu kondisi digunakan koreksi Holm. Selain *p-value* mentah dan terkoreksi, hasil melaporkan selisih rata-rata, interval bootstrap 95%, dan *Cohen's* (d_z) jika terdefinisi. Dengan demikian, pengujian ini menilai signifikansi statistik, bukan margin *non-inferiority* atau threshold kelayakan praktis.
+
+Desain eksperimen saat ini menggunakan faktorial penuh F1–F6, masing-masing tiga level: probabilitas integrasi 0,2/0,5/0,8; Driver aktif 9/12/15; permintaan harian 150/300/450 order; pengali durasi persiapan per order di Restaurant dan Grocery Store masing-masing 0,75/1/1,25; serta pemilihan Grocery Store `uniform`, `nearest_restaurant`, atau `nearest_customer`. Jumlah Grocery Store tetap 15. Terdapat 729 sel integrated dan 27 kontrol *food-only* per replikasi, sehingga 756 run per replikasi atau 22.680 run untuk 30 replikasi. Setiap kontrol cocok dengan sel integrated pada jumlah Driver, permintaan harian, dan pengali persiapan Restaurant; pengali grocery dan strategi Store tidak berpengaruh pada kontrol dengan probabilitas integrasi nol. Kondisi integrated referensi adalah 0,5–12 Driver–300 order–pengali persiapan 1/1–uniform. Daftar KPI dan keputusan analisis faktorial akan ditetapkan terpisah.
+
+Service level dinilai melalui dua dimensi yang disepakati. Dimensi pertama adalah **food service protection** untuk seluruh permintaan food, dengan KPI utama food completion rate dan mean food completion time. KPI pendukungnya adalah food cancellation rate, food unfinished rate, mean food pickup waiting time, serta mean food post-pickup delivery time. Food post-pickup delivery time dihitung dari handover food sampai order tiba di Customer.
+
+Pada tabel eksperimen, KPI dimensi ini selalu menggunakan nama eksplisit berawalan `food_`. Alias generik seperti `completion_rate`, `cancellation_rate`, `active_rate`, dan `mean_completion_ticks` tidak digunakan agar populasi pengukuran tetap jelas dan definisinya tidak bergantung pada asumsi bahwa seluruh order selalu mengandung food.
+
+Dimensi kedua adalah **integrated customer experience**, dengan KPI utama integrated-order completion rate dan mean integrated completion time. KPI pendukungnya adalah integrated cancellation rate, integrated unfinished rate, serta mean pickup waiting time untuk komponen food dan grocery pada order integrated.
+
+On-time completion rate tidak digunakan karena penelitian tidak memiliki data empiris atau SLA yang dapat digunakan untuk menetapkan target waktu yang defensibel. Seluruh metrik waktu dilaporkan sebagai mean aritmetika per run agar setiap replikasi menghasilkan satu nilai yang dapat digunakan dalam analisis berpasangan. Metrik waktu harus dibaca bersama completion, cancellation, dan unfinished rate karena mean hanya menggunakan order dengan observasi waktu yang lengkap.
+
+### RQ 4 — Emisi
+
+> **RQ 4:** Bagaimana perbedaan total emisi dan emisi per unit layanan yang diselesaikan antara mode *food-only* dan *integrated*?
 
 Pengukuran emisi perlu menggunakan denominator yang memungkinkan perbandingan secara adil. Kandidat ukuran meliputi:
 
@@ -118,38 +149,16 @@ Tick tanpa perpindahan tidak menambah emisi.
 
 Probabilitas integrasi referensi \(p=0{,}44\) berasal dari nilai rata-rata data survei primer. Nilai 0,22 dan 0,66 digunakan sebagai level sensitivitas di sekitar kondisi referensi dan bukan sebagai estimasi tambahan dari populasi.
 
-### Sub-RQ 3 — Service Level
-
-> **Sub-RQ 3:** Apakah integrasi menghasilkan perbedaan yang signifikan secara statistik pada *service level* layanan food dibandingkan baseline *food-only*, sekaligus tetap memberikan gambaran pengalaman layanan pelanggan integrated?
-
-Aspek *service level* yang dapat dievaluasi meliputi:
-
-- completion rate;
-- cancellation rate;
-- unfinished-order rate pada akhir horizon simulasi;
-- rata-rata waktu penyelesaian dan waktu tunggu pickup pada order yang memiliki observasi lengkap.
-
-Evaluasi Sub-RQ 3 menggunakan pengujian statistik berpasangan. Setiap hasil skenario integrated dipasangkan dengan baseline *food-only* dari *seed*, permintaan, posisi awal, dan urutan aktivasi Driver yang sama. Untuk setiap KPI dihitung selisih (d_r=Y_{integrated,r}-Y_{food-only,r}), lalu diuji hipotesis dua arah (H_0): pusat selisih sama dengan nol, pada tingkat signifikansi α = 0,05. Uji Shapiro–Wilk diterapkan pada selisih antarpasangan. Jika normalitas tidak ditolak digunakan *paired t-test*; jika ditolak digunakan *Wilcoxon signed-rank test*. Untuk keluarga KPI utama dalam satu kondisi digunakan koreksi Holm. Selain *p-value* mentah dan terkoreksi, hasil melaporkan selisih rata-rata, interval bootstrap 95%, dan *Cohen's* (d_z) jika terdefinisi. Dengan demikian, pengujian ini menilai signifikansi statistik, bukan margin *non-inferiority* atau threshold kelayakan praktis.
-
-Desain eksperimen saat ini menggunakan faktorial penuh F1–F6, masing-masing tiga level: probabilitas integrasi 0,2/0,5/0,8; Driver aktif 9/12/15; permintaan harian 150/300/450 order; pengali durasi persiapan per order di Restaurant dan Grocery Store masing-masing 0,75/1/1,25; serta pemilihan Grocery Store `uniform`, `nearest_restaurant`, atau `nearest_customer`. Jumlah Grocery Store tetap 15. Terdapat 729 sel integrated dan 27 kontrol *food-only* per replikasi, sehingga 756 run per replikasi atau 22.680 run untuk 30 replikasi. Setiap kontrol cocok dengan sel integrated pada jumlah Driver, permintaan harian, dan pengali persiapan Restaurant; pengali grocery dan strategi Store tidak berpengaruh pada kontrol dengan probabilitas integrasi nol. Kondisi integrated referensi adalah 0,5–12 Driver–300 order–pengali persiapan 1/1–uniform. Daftar KPI dan keputusan analisis faktorial akan ditetapkan terpisah.
-
-Service level dinilai melalui dua dimensi yang disepakati. Dimensi pertama adalah **food service protection** untuk seluruh permintaan food, dengan KPI utama food completion rate dan mean food completion time. KPI pendukungnya adalah food cancellation rate, food unfinished rate, mean food pickup waiting time, serta mean food post-pickup delivery time. Food post-pickup delivery time dihitung dari handover food sampai order tiba di Customer.
-
-Pada tabel eksperimen, KPI dimensi ini selalu menggunakan nama eksplisit berawalan `food_`. Alias generik seperti `completion_rate`, `cancellation_rate`, `active_rate`, dan `mean_completion_ticks` tidak digunakan agar populasi pengukuran tetap jelas dan definisinya tidak bergantung pada asumsi bahwa seluruh order selalu mengandung food.
-
-Dimensi kedua adalah **integrated customer experience**, dengan KPI utama integrated-order completion rate dan mean integrated completion time. KPI pendukungnya adalah integrated cancellation rate, integrated unfinished rate, serta mean pickup waiting time untuk komponen food dan grocery pada order integrated.
-
-On-time completion rate tidak digunakan karena penelitian tidak memiliki data empiris atau SLA yang dapat digunakan untuk menetapkan target waktu yang defensibel. Seluruh metrik waktu dilaporkan sebagai mean aritmetika per run agar setiap replikasi menghasilkan satu nilai yang dapat digunakan dalam analisis berpasangan. Metrik waktu harus dibaca bersama completion, cancellation, dan unfinished rate karena mean hanya menggunakan order dengan observasi waktu yang lengkap.
-
 ## Kriteria Umum Keberhasilan Integrasi
 
-Secara konseptual, integrasi dinilai memberikan manfaat apabila menghasilkan trade-off yang dapat diterima berdasarkan ketiga kondisi berikut:
+Hasil perbandingan kedua mode dibahas melalui empat aspek berikut:
 
-1. produktivitas operasional meningkat karena sistem dapat memenuhi tambahan kebutuhan grocery;
-2. pertambahan total emisi terkendali dan/atau intensitas emisi per unit layanan menurun; dan
-3. arah, besar, dan signifikansi statistik perubahan *service level* layanan food dilaporkan bersama pengalaman pelanggan integrated.
+1. perbedaan produktivitas operasional dalam memenuhi kebutuhan layanan;
+2. perbedaan pendapatan Platform, Driver, dan Merchant serta keuntungan Driver;
+3. perbedaan *service level* layanan food, disertai gambaran pengalaman pelanggan integrated; dan
+4. perbedaan total emisi dan emisi per unit layanan selesai.
 
-Ketiga dimensi perlu dinilai secara bersama-sama. Peningkatan satu KPI saja belum cukup untuk menyimpulkan bahwa integrasi memberikan perbaikan sistem secara keseluruhan.
+Keempat aspek perlu dinilai secara bersama-sama. Peningkatan satu KPI saja belum cukup untuk menyimpulkan bahwa integrasi memberikan perbaikan sistem secara keseluruhan.
 
 ## Batasan dan Pembahasan Lanjutan
 

@@ -35,13 +35,14 @@ Notebook ini merupakan laporan analitis yang dapat dijalankan ulang. Sumber resm
     md(r"""
 ## Context & Methods
 
-### Pertanyaan analitis
+### Research Questions
 
-1. Apakah integrasi meningkatkan produktivitas operasional?
-2. Apakah manfaat produktivitas mengorbankan tingkat layanan food delivery?
-3. Bagaimana dampaknya terhadap pendapatan, profit pengemudi, dan emisi?
-4. Seberapa baik pengalaman pelanggan integrated order?
-5. Apakah terdapat interaksi antara probabilitas integrasi, jumlah Grocery Store, dan aturan pemilihan Store?
+1. **Produktivitas:** Bagaimana perbedaan produktivitas layanan antara mode *food-only* dan *integrated*?
+2. **Ekonomi:** Bagaimana perbedaan pendapatan platform, driver, dan merchant serta keuntungan driver antara mode *food-only* dan *integrated*?
+3. **Service level:** Bagaimana perbedaan tingkat penyelesaian, pembatalan, dan waktu layanan antara mode *food-only* dan *integrated*?
+4. **Emisi:** Bagaimana perbedaan total emisi dan emisi per unit layanan yang diselesaikan antara mode *food-only* dan *integrated*?
+
+Keempat RQ ini mengikuti rumusan terbaru dalam `about_research.md`. Hasil dalam notebook tetap berasal dari eksperimen historis; pembaruan rumusan tidak berarti analisis telah dijalankan ulang. Perbandingan service level kedua mode menggunakan seluruh permintaan food. Pengalaman pesanan integrated dan interaksi faktor menjadi analisis pendukung.
 
 ### Taksonomi KPI berdasarkan subjek
 
