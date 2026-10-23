@@ -1,14 +1,14 @@
-"""Behavioral checks for shared exogenous days and paired output."""
+"""Behavioral checks for shared exogenous days and run summary output."""
 
 from __future__ import annotations
 
 import csv
-import json
 import math
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import matplotlib
 matplotlib.use("Agg")
@@ -16,47 +16,14 @@ import matplotlib.pyplot as plt
 
 from src.simulation_engine import (IntegratedDeliveryModel, SimulationConfig,
                                    build_experiment_scenario)
-from src.simulation_experiments import (EMISSION_PAIR_METRICS, INTEGRATED_EXPERIENCE_METRICS,
-                                        KPI_SUBJECT, KPI_SUBJECTS, METRICS,
-                                        _apply_holm_correction, _paired_significance,
-                                        _read_store_counts, _read_store_selections, main)
+from src import simulation_experiments as policy
 from src.simulation_visualizer import GridVisualizer
 
 
 class SharedScenarioTests(unittest.TestCase):
-    def test_every_experiment_kpi_has_exactly_one_subject(self):
-        expected = set(METRICS) | set(EMISSION_PAIR_METRICS) | set(INTEGRATED_EXPERIENCE_METRICS)
-        self.assertEqual(len(INTEGRATED_EXPERIENCE_METRICS),
-                         len(set(INTEGRATED_EXPERIENCE_METRICS)))
-        registered = [metric for metrics in KPI_SUBJECTS.values() for metric in metrics]
-        self.assertEqual(set(registered), expected)
-        self.assertEqual(len(registered), len(set(registered)))
-        self.assertEqual(KPI_SUBJECT["food_completion_rate"], "customer")
-        self.assertEqual(KPI_SUBJECT["service_units_per_driver_hour"], "driver")
-        self.assertEqual(KPI_SUBJECT["merchant_revenue_per_order"], "merchant")
-        self.assertEqual(KPI_SUBJECT["platform_revenue_per_order"], "platform")
-        self.assertEqual(KPI_SUBJECT["emission_intensity_per_service_unit"], "environment")
 
-    def test_paired_significance_and_holm_correction(self):
-        normal = _paired_significance([-2, -1, 0, 1, 2, 3, 4, 5])
-        self.assertEqual(normal["normality_test"], "shapiro_wilk")
-        self.assertEqual(normal["significance_test"], "paired_t_test")
-        nonnormal = _paired_significance([0] * 19 + [10])
-        self.assertEqual(nonnormal["significance_test"], "wilcoxon_signed_rank")
-        self.assertEqual(_paired_significance([0, 0, 0])["raw_p_value"], 1.0)
-        self.assertIsNone(_paired_significance([1, 2])["raw_p_value"])
 
-        rows = [
-            {"condition_id": "p_0.5", "primary_metric": True, "raw_p_value": 0.01},
-            {"condition_id": "p_0.5", "primary_metric": True, "raw_p_value": 0.04},
-            {"condition_id": "p_0.5", "primary_metric": False, "raw_p_value": 0.001},
-        ]
-        _apply_holm_correction(rows)
-        self.assertAlmostEqual(rows[0]["adjusted_p_value_holm"], 0.02)
-        self.assertAlmostEqual(rows[1]["adjusted_p_value_holm"], 0.04)
-        self.assertIsNone(rows[2]["adjusted_p_value_holm"])
-
-    def test_factorial_scenarios_preserve_merchants_and_validate_dimensions(self):
+    def test_shared_scenarios_preserve_merchants_and_validate_dimensions(self):
         small = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
         large = build_experiment_scenario(42, daily_customers=48, num_drivers=4)
         same_demand = build_experiment_scenario(42, daily_customers=24, num_drivers=4)
@@ -78,9 +45,7 @@ class SharedScenarioTests(unittest.TestCase):
         self.assertEqual(model._metadata()["baseline"]["daily_customers"], 24)
         self.assertEqual(model._metadata()["config"]["num_drivers"], 2)
 
-    def test_parameter_validation_and_reference_inclusion(self):
-        self.assertEqual(_read_store_selections("nearest_customer"), ["uniform", "nearest_customer"])
-        self.assertEqual(_read_store_counts("10,20", 15), [10, 15, 20])
+    def test_parameter_validation(self):
         for value in (0, -1, 1.5, True):
             for field in ("daily_customers", "num_drivers", "num_stores"):
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
@@ -91,60 +56,6 @@ class SharedScenarioTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 SimulationConfig(0.44, **kwargs)
 
-    def test_sensitivity_controller_builds_full_factorial_with_fixed_preparation(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            destination = Path(temporary) / "sensitivity"
-            main(["--p-integrated", "0.44", "--replications", "2", "--sensitivity",
-                  "--daily-customers", "12", "--num-drivers", "1", "--summary-only",
-                  "--output-dir", str(destination)])
-            def rows(name):
-                with (destination / name).open(newline="", encoding="utf-8") as handle:
-                    return list(csv.DictReader(handle))
-            runs = rows("run_summaries.csv")
-            pairs = rows("paired_differences.csv")
-            statistics = rows("paired_statistics.csv")
-            effects = rows("sensitivity_effects.csv")
-            manifest = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(runs), 56)
-            self.assertEqual(len(pairs), 54)
-            self.assertEqual(len(statistics), 27 * len(METRICS))
-            self.assertEqual(len(effects), 26 * len(METRICS))
-            self.assertEqual(manifest["model_runs"], 56)
-            self.assertEqual(manifest["scenario_count"], 2)
-            self.assertEqual(len({r["path"] for r in manifest["scenario_records"]}), 2)
-            indexed = {(r["replication"], r["condition_id"]): r for r in runs}
-            self.assertTrue(all(r["generated_orders"] == r["daily_customers"] for r in runs))
-            self.assertTrue(all(int(r["observed_pairs"]) <= 2 for r in statistics))
-            for pair in pairs:
-                baseline = indexed[(pair["replication"], pair["baseline_condition_id"])]
-                treatment = indexed[(pair["replication"], pair["condition_id"])]
-                self.assertEqual(baseline["scenario_sha256"], treatment["scenario_sha256"])
-                self.assertAlmostEqual(float(pair["delta_food_completion_rate"]),
-                                       float(treatment["food_completion_rate"]) -
-                                       float(baseline["food_completion_rate"]))
-            self.assertEqual(sum(r["primary_comparison"] == "True" for r in pairs), 2)
-            self.assertEqual({r["factor"] for r in runs}, {"baseline", "factorial_cell"})
-            factorial_cells = {(r["p_integration"], r["num_stores"], r["store_selection"])
-                               for r in runs if r["factor"] == "factorial_cell"}
-            self.assertEqual(factorial_cells, {
-                (probability, count, store)
-                for probability in ("0.22", "0.44", "0.66")
-                for count in ("10", "15", "20")
-                for store in ("uniform", "nearest_restaurant", "nearest_customer")
-            })
-            self.assertTrue(all(r["food_preparation_multiplier"] == "1.0" for r in runs))
-            self.assertTrue(all(r["grocery_preparation_multiplier"] == "1.0" for r in runs))
-            effect = next(r for r in effects if r["condition_id"] == "p_0.22_stores_15_uniform"
-                          and r["metric"] == "food_completion_rate")
-            changes = []
-            for replication in ("1", "2"):
-                reference = next(r for r in pairs if r["replication"] == replication
-                                 and r["condition_id"] == "p_0.44_stores_15_uniform")
-                alternative = next(r for r in pairs if r["replication"] == replication
-                                   and r["condition_id"] == "p_0.22_stores_15_uniform")
-                changes.append(float(alternative["delta_food_completion_rate"]) -
-                               float(reference["delta_food_completion_rate"]))
-            self.assertAlmostEqual(float(effect["mean_change_in_delta"]), sum(changes) / 2)
 
     def test_food_inputs_and_driver_order_are_shared_across_policies(self):
         scenario = build_experiment_scenario(42)
@@ -212,87 +123,39 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertEqual(order.grocery.merchant_id,
                              model.stores[expected].unique_id)
 
-    def test_controller_exports_paired_differences_and_interval(self):
+
+    def test_doe_exports_only_simulation_results_with_original_kpis(self):
+        reference = {**policy.REF, "daily_customers": 24}
         with tempfile.TemporaryDirectory() as temporary:
-            output_dir = Path(temporary) / "experiment"
-            main(["--p-integrated", "0.5", "--replications", "2", "--seed-start", "42",
-                  "--summary-only", "--output-dir", str(output_dir)])
-            with (output_dir / "run_summaries.csv").open(newline="", encoding="utf-8") as handle:
-                runs = list(csv.DictReader(handle))
-            with (output_dir / "paired_differences.csv").open(newline="", encoding="utf-8") as handle:
-                pairs = list(csv.DictReader(handle))
-            with (output_dir / "paired_statistics.csv").open(newline="", encoding="utf-8") as handle:
-                statistics = list(csv.DictReader(handle))
-            with (output_dir / "emission_statistics.csv").open(newline="", encoding="utf-8") as handle:
-                emission_statistics = list(csv.DictReader(handle))
-            with (output_dir / "service_level_statistics.csv").open(newline="", encoding="utf-8") as handle:
-                service_statistics = list(csv.DictReader(handle))
-            manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
-            experiment_log = (output_dir / "experiment.log").read_text(encoding="utf-8")
-            self.assertEqual(len(runs), 4)
-            self.assertEqual(len(pairs), 2)
-            self.assertEqual(len(manifest["scenario_records"]), 2)
-            self.assertEqual(manifest["experiment_schema_version"], 13)
-            self.assertEqual(manifest["kpi_taxonomy"],
-                             "subject-centric; research questions select metrics across subjects")
-            self.assertEqual(manifest["kpi_subjects"]["customer"][0], "food_completion_rate")
-            self.assertTrue(all(row["subject"] for row in statistics))
-            self.assertTrue(all(row["subject"] for row in emission_statistics))
-            self.assertTrue(all(row["subject"] for row in service_statistics))
-            self.assertEqual(manifest["experiment_log"], "experiment.log")
-            self.assertIn("experiment_started", experiment_log)
-            self.assertIn("condition_completed", experiment_log)
-            self.assertIn("replication_completed", experiment_log)
-            self.assertIn("experiment_completed", experiment_log)
-            self.assertTrue(all(row["generated_orders"] == "300" for row in runs))
-            self.assertTrue(all(row["integrated_orders"] == "0" for row in runs
-                                if row["p_integration"] == "0.0"))
-            self.assertTrue(all(int(row["completed_service_units"]) ==
-                                int(row["completed_food_service_units"]) +
-                                int(row["completed_grocery_service_units"])
-                                for row in runs))
-            self.assertTrue(any(row["metric"] == "service_units_per_driver_hour" and
-                                row["primary_metric"] == "True" for row in statistics))
-            self.assertTrue(any(row["metric"] == "emission_intensity_per_service_unit" and
-                                row["primary_metric"] == "True" for row in statistics))
-            self.assertEqual({row["metric"] for row in emission_statistics}, {
-                "marginal_emission_per_completed_grocery",
-                "marginal_emission_per_additional_service_unit",
-                "service_output_change_pct", "total_emission_change_pct",
-                "emission_output_elasticity",
-            })
-            self.assertIn("integrated_completion_rate", {row["metric"] for row in service_statistics})
-            self.assertIn("mean_integrated_completion_ticks", {row["metric"] for row in service_statistics})
-            self.assertFalse(any(row["metric"].startswith("p90_") for row in service_statistics))
-            self.assertTrue(all(row["observed_replications"] == "2" for row in service_statistics))
-            self.assertTrue(any(row["metric"] == "food_completion_rate" and
-                                row["primary_metric"] == "True" for row in statistics))
-            self.assertTrue(any(row["metric"] == "mean_food_completion_ticks" and
-                                row["primary_metric"] == "True" for row in statistics))
-            for pair in pairs:
-                delta_emission = (float(pair["integrated_total_emission_units"]) -
-                                  float(pair["baseline_total_emission_units"]))
-                completed_grocery = next(
-                    int(row["completed_grocery_service_units"]) for row in runs
-                    if row["replication"] == pair["replication"] and
-                    row["condition_id"] == pair["condition_id"]
-                )
-                self.assertAlmostEqual(float(pair["marginal_emission_per_completed_grocery"]),
-                                       delta_emission / completed_grocery)
-            self.assertTrue(all(abs(float(row["delta_food_completion_rate"]) -
-                                    (float(row["integrated_food_completion_rate"]) -
-                                     float(row["baseline_food_completion_rate"]))) < 1e-12
-                                for row in pairs))
-            completion = next(row for row in statistics if row["metric"] == "food_completion_rate")
-            self.assertEqual(completion["observed_pairs"], "2")
-            self.assertNotEqual(completion["ci95_lower"], "")
-            self.assertEqual(completion["raw_p_value"], "")
-            paired_metric_names = {row["metric"] for row in statistics}
-            self.assertTrue({"food_completion_rate", "food_cancellation_rate",
-                             "food_unfinished_rate", "mean_food_completion_ticks"}
-                            <= paired_metric_names)
-            self.assertTrue({"completion_rate", "cancellation_rate", "active_rate",
-                             "mean_completion_ticks"}.isdisjoint(paired_metric_names))
+            output_dir = Path(temporary) / "doe"
+            with patch.object(policy, "REF", reference), patch.object(policy, "NUM_DRIVERS", 2), \
+                    patch.object(IntegratedDeliveryModel, "export_results",
+                                 side_effect=AssertionError("Detailed export must not be called")):
+                policy.main(["--replications", "1", "--seed-start", "42",
+                             "--output-dir", str(output_dir)])
+            self.assertEqual([p.name for p in output_dir.iterdir()], ["simulation_results.csv"])
+            with (output_dir / "simulation_results.csv").open(newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(len(rows), 5)
+            self.assertEqual({row["policy_id"] for row in rows},
+                             {"P01", "P02", "P03", "P04", "P_BASELINE"})
+            scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
+            for row in rows:
+                summary = IntegratedDeliveryModel(
+                    SimulationConfig(float(row["p_integration"]), seed=42,
+                                     daily_customers=24, num_drivers=2,
+                                     store_selection=row["store_selection"],
+                                     order_priority=row["order_priority"],
+                                     pickup_order=row["pickup_order"], max_extra_service_ticks=None),
+                    scenario=scenario).run()
+                self.assertEqual(row["seed"], "42")
+                self.assertEqual(row["replication"], "1")
+                self.assertEqual(row["mode"], "doe")
+                for metric, expected in policy._metric_values(summary, 2).items():
+                    if expected is None:
+                        self.assertEqual(row[metric], "")
+                    else:
+                        self.assertAlmostEqual(float(row[metric]), expected)
 
     def test_visualizer_reset_reuses_shared_scenario(self):
         scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)

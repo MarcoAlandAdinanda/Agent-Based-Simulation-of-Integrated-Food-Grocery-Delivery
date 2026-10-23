@@ -38,78 +38,88 @@ dari `DEFAULT_DEMAND_CSV`, sedangkan total order harian diatur oleh
 `DAILY_CUSTOMERS` atau `--daily-customers`. Restart proses Python setelah
 mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 
-### Paired F1-F6 full-factorial experiment
+### Main experiment: policy DOE 2 x 2
 
-The controller `src/simulation_experiments.py` runs the agreed six-factor,
-three-level full factorial. Each replication contains 729 integrated factorial
-cells and 27 matched `p=0` controls (756 runs total). Controls vary F2, F3, and
-F4 to match food-only outcomes; F5 and F6 are fixed at reference levels because
-they do not affect orders when integration probability is zero:
-
-```powershell
-python -B src/simulation_experiments.py --replications 30 --summary-only
-```
+`src/simulation_experiments.py` is the main experiment script. Its default mode is
+DOE 2 x 2 (4 policy cells), with context sensitivity invoked separately.
+The DOE tests these factors:
 
 | Factor | Levels |
-| --- | --- |
-| F1 Integration probability | `0.2,0.5,0.8` |
-| F2 Active Drivers | `9,12,15` |
-| F3 Daily order demand | `150,300,450` |
-| F4 Restaurant preparation multiplier | `0.75,1.0,1.25` |
-| F5 Grocery preparation multiplier | `0.75,1.0,1.25` |
-| F6 Grocery Store selection | `uniform,nearest_restaurant,nearest_customer` |
+|---|---|
+| `store_selection` | `nearest_restaurant`, `nearest_customer` |
+| `order_priority` | `nearest`, `oldest` |
 
-Factorial rows have `Index` values 1–729; control rows use their own `Index`
-values 1–27 and are distinguished by `factor=integration_control`. The reference integrated cell is
-F1=.5, F2=12, F3=300, F4=1, F5=1, and F6=uniform. Nearest Store uses Manhattan
-distance; ties choose the first Store. F4 and F5 multiply each order's drawn
-preparation duration before it is rounded up to whole-minute ticks.
+Both modes fix `pickup_order=grocery_first` and `max_extra_service_ticks=None`
+(no added-travel limit). These are recorded settings, not experimental factors.
+The DOE holds context at p=0.44, 300 daily orders, preparation multipliers 1.0,
+12 Drivers and 15 Grocery Stores. One food-only control per replication is shared by
+all DOE cells, using the reference policy (`uniform`, no route limit,
+`grocery_first`, `nearest`). Sensitivity instead pairs each context with a
+food-only run using the same manually selected policy. Example:
 
-`--demand-csv` supplies normalized hourly shares; multiplying every CSV weight
-does not change the daily total. Use the count arguments for total demand.
-All conditions within a replication use one pre-drawn maximum-size day block:
-450 potential orders and 15 potential Drivers. Lower-demand cells select evenly
-spaced potential orders in chronological order so selected arrivals span the
-day; lower-fleet cells use the corresponding prefix of Driver positions and
-filter the shared activation permutation. Conditions with the same seed are
-dependent day-block observations, not additional independent replications.
-Potential grocery is instantiated only for integrated orders, following Store
-→ Restaurant → Customer.
+```powershell
+python -B src/simulation_experiments.py --replications 30
+```
 
-Outputs under `output/experiments` include one scenario per replication;
-`run_summaries.csv`, `paired_differences.csv`, `paired_statistics.csv`,
-`emission_statistics.csv`, `service_level_statistics.csv`,
-`sensitivity_effects.csv`, `manifest.json`, and `experiment.log`. The log records
-the experiment configuration, seed and scenario progress, the start and final
-KPI summary of every condition, failures with a traceback, completion of every
-replication, and final output location. Detailed per-tick and per-agent audit
-data remain in the CSV exports rather than being duplicated into the text log.
-Each contrast subtracts the `p=0` control matched on F2, F3, and F4 at the same
-replication. Pointwise 95% bootstrap
-intervals resample whole day pairs separately for each condition. `paired_statistics.csv`
-also performs a two-sided paired significance test at `alpha=0.05` on each vector
-of replication-level differences. Shapiro–Wilk selects a paired t-test when
-normality is not rejected and Wilcoxon signed-rank otherwise. Raw p-values are
-reported for all eligible metrics; Holm-adjusted p-values and decisions cover
-the primary-metric family within each condition. At least three observed pairs
-are required for a significance test. The table also reports paired Cohen's
-`d_z` when its standard deviation is nonzero. Columns include `Index`,
-`condition_id`, all six factor levels, and `baseline_condition_id`.
-`sensitivity_effects.csv` subtracts the reference condition's paired delta from
-each alternative condition's paired delta within the same replication. This is
-the direct sensitivity effect and is written when sensitivity alternatives exist.
+For an output-table preview, `--replications 1` is allowed; it runs all 4 DOE
+cells plus the shared baseline for one seed (5 runs; 150 runs at 30 replications).
+A single replication is descriptive
+only: paired confidence intervals and significance tests are unavailable.
+
+After reviewing the DOE, run sensitivity as a separate command and explicitly
+pass the selected policy from the DOE. Only `--store-selection` and
+`--order-priority` are required, each selected from the DOE levels. The controller
+does not select a policy automatically. The sensitivity grid varies
+integration probability, daily demand, and the two preparation multipliers one
+at a time; each context is paired with food-only under the same seed, context,
+and selected policy. Its levels remain p=0.22/0.44/0.66, daily orders=150/300/450,
+and each preparation multiplier=0.75/1.0/1.25. The reference is p=0.44, 300 daily
+orders and both multipliers=1.0: 9 integrated contexts and 7 unique food-only
+controls per replication. Driver and Store counts remain fixed:
+
+```powershell
+python -B src/simulation_experiments.py --mode sensitivity --replications 30 `
+  --store-selection nearest_restaurant --order-priority nearest
+```
+
+Each experiment writes only `simulation_results.csv` under a new output directory.
+Each row contains the replication, seed, condition, policy/context settings and
+per-run KPIs. DOE policy IDs are `P01`=nearest_restaurant/nearest,
+`P02`=nearest_restaurant/oldest, `P03`=nearest_customer/nearest,
+`P04`=nearest_customer/oldest. Baselines use `P_BASELINE`; sensitivity uses
+`P_SELECTED` for the manually supplied policy. Statistical analysis is performed
+separately from the experiment controllers.
+The engine's optional added-time eligibility measure is the integrated Manhattan
+route minus the food-only route for that Driver/order; this limit is disabled in
+the two-factor experiment. For the tested priority rules,
+`nearest` uses Manhattan distance to the first pickup, then waiting age and ID;
+`oldest` uses waiting age, then pickup distance and ID. Drivers attempt matches
+in the model's shuffled activation order; this is not centralized global
+Driver-order assignment. An order without an eligible idle Driver remains
+available for later matching and can still reach the model's existing timeout.
+The legacy movement columns `store_to_restaurant_moves` and
+`restaurant_to_customer_moves` record the inter-merchant and final-to-customer
+legs, respectively, even when food-first reverses which merchant is visited
+first; `first_pickup_moves` always records Driver-to-first-pickup movement.
+Historical 54-cell outputs, including
+`output/experiments/policy_doe_50rep_20261014`, retain their original files, design
+and policy IDs; their IDs must not be interpreted using the new four-cell mapping.
+The policy controller no longer accepts `--pickup-order` or
+`--max-extra-service-ticks`; the standalone engine still supports these options,
+`uniform` Store selection, and `highest_value` priority.
+
+The experiment controller exports only `simulation_results.csv`, containing policy
+and context settings, replication seeds and per-run KPIs. Shared scenarios and
+matched food-only controls are simulated under the same replication seed.
+It does not write scenario files, detailed run exports, logs, manifests or
+statistical tables.
+
 Additional metrics include cancellation rate, unfinished-order rate, driver
 utilization and daily profit per driver. The primary productivity metric is
 `service_units_per_driver_hour`: one completed food component plus one completed
 grocery component, divided by Drivers and elapsed hours. Food and grocery are
 equal, unweighted service units. Read conditional time means with
 completion rate and observation counts.
-
-`--summary-only` skips the seven detailed engine export files per run.
-`--visualize-replication 1` replays the selected day at the reference cell;
-`--visualize-condition baseline` selects food-only (default: integrated).
-Reset retains that scenario and its configured population. Playback adds no
-statistical observation.
 
 Keduanya menerima `--seed` (default 42), `--demand-csv`, dan `--output-dir`.
 Lokasi CSV default ditentukan relatif terhadap proyek, bukan working directory.
@@ -173,12 +183,8 @@ revenue residual adalah KPI Platform; emisi adalah KPI Environment; dan
 perubahan total output layanan adalah KPI System. Pickup wait dimiliki Driver
 karena observasinya menghitung aktivasi Driver yang menunggu handover.
 
-Controller menyimpan taksonomi kanonis dalam `manifest.json` pada
-`kpi_subjects`. Tabel statistik berformat panjang (`paired_statistics.csv`,
-`emission_statistics.csv`, `service_level_statistics.csv`, dan
-`sensitivity_effects.csv`) membawa kolom `subject`. Label primary/secondary dan
-metode paired/condition-only merupakan atribut analisis yang terpisah dari
-subjek KPI.
+Controller eksperimen hanya mengekspor `simulation_results.csv`; pengelompokan KPI
+dan pengujian statistik dilakukan terpisah dari proses simulasi.
 
 Setiap run menghasilkan direktori baru di `output/simulations`. `--output-dir`
 dapat menunjuk direktori baru atau kosong; keluaran yang sudah ada tidak ditimpa.
@@ -294,21 +300,9 @@ mekanisme pembayar, pembayaran kompensasi, atau refund. KPI tidak mengubah
 revenue/profit. Rumus pajak dan revenue tetap mengikuti asumsi model PDF.
 
 Metadata standalone menggunakan `schema_version: 7`; run dengan shared experiment
-scenario menggunakan skema 8. Manifest controller menggunakan
-`experiment_schema_version: 14`. Versi 14 mencatat desain F1–F6, 729 sel
-integrated dan 27 kontrol yang dicocokkan serta indeks skenario per mode.
-Versi 13 mengganti seluruh metrik waktu P90
-dengan mean aritmetika atas observasi order yang tersedia. Versi 12 menambahkan jumlah Store ke desain
-faktorial penuh 3 x 3 x 3 dan menggunakan posisi Store bertingkat; versi 11
-mengubah probabilitas integrasi dan kebijakan Store menjadi faktorial; versi 10 menambahkan taksonomi KPI berdasarkan
-subjek pada manifest dan tabel statistik; versi 9 menghapus multiplier persiapan
-dari grid sensitivitas; versi 8 menambahkan uji signifikansi paired,
-p-value mentah, koreksi Holm, keputusan pada alpha 0,05, dan Cohen's `d_z`.
-Versi 7 menstandarkan nama KPI food pada tabel eksperimen dan menghapus alias
-service-level generik. Perubahan skema sebelumnya
-mencatat KPI produktivitas, emisi, service level dua dimensi, serta parameter tarif
-`delivery_minimum_fee`, `delivery_fee_per_km`, dan
-`driver_delivery_fee_share`. Field compensation lama pada order,
+scenario menggunakan skema 8. Controller eksperimen utama DOE 2 x 2 hanya
+mengekspor `simulation_results.csv` dan tidak menghasilkan manifest.
+Field compensation lama pada order,
 komponen, merchant, dan rekap diganti dengan KPI serta kebijakan
 `cancellation_accounting`; status UNRESOLVED untuk compensation tidak dipakai
 lagi. Hasil simulasi lama tetap tersimpan dengan skema sebelumnya dan tidak

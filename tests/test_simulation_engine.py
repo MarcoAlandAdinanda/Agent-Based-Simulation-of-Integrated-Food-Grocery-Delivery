@@ -23,8 +23,11 @@ from src.simulation_parameters import (
 )
 
 
-def fixture_model(probability=0):
-    model = IntegratedDeliveryModel(SimulationConfig(probability))
+def fixture_model(probability=0, order_priority="nearest", pickup_order="grocery_first",
+                  max_extra_service_ticks=None):
+    model = IntegratedDeliveryModel(SimulationConfig(
+        probability, order_priority=order_priority, pickup_order=pickup_order,
+        max_extra_service_ticks=max_extra_service_ticks))
     model.demand_schedule = [0] * HORIZON
     return model
 
@@ -309,6 +312,100 @@ class LifecycleTests(unittest.TestCase):
 
 
 class MatchingMovementFinanceTests(unittest.TestCase):
+    def test_food_only_order_with_food_first_policy_delivers_after_food_pickup(self):
+        model = fixture_model(0, pickup_order="food_first")
+        colocate(model)
+        order = fixture_order(model)
+        driver = model.drivers[0]
+        driver.step()
+        self.assertIsNone(order.grocery)
+        self.assertEqual(driver.state, DriverState.FOOD_TRAVEL)
+
+        order.food.status = ComponentStatus.HANDED_OVER
+        driver.state = DriverState.FOOD_PICKUP
+        driver.step()
+
+        self.assertEqual(driver.state, DriverState.DELIVER)
+
+    def test_order_priority_highest_value(self):
+        model = fixture_model(order_priority="highest_value")
+        colocate(model)
+        lower_value, higher_value = fixture_order(model), fixture_order(model)
+        lower_value.food.item_value = Decimal("100")
+        higher_value.food.item_value = Decimal("200")
+
+        model.drivers[0].step()
+
+        self.assertEqual(model.drivers[0].current_order_id, higher_value.order_id)
+
+    def test_order_priority_oldest_precedes_nearest(self):
+        model = fixture_model(order_priority="oldest")
+        colocate(model)
+        oldest, younger = fixture_order(model), fixture_order(model)
+        oldest.created_tick, younger.created_tick = -2, -1
+        oldest_restaurant = model.merchants_by_id[oldest.food.merchant_id]
+        model.grid.move_agent(oldest_restaurant, (10, 10))
+
+        model.drivers[0].step()
+
+        self.assertEqual(model.drivers[0].current_order_id, oldest.order_id)
+
+    def test_route_limit_filters_before_order_priority_and_includes_boundary(self):
+        for limit, assigned in ((5, False), (6, True)):
+            with self.subTest(limit=limit):
+                model = fixture_model(1, order_priority="highest_value",
+                                      max_extra_service_ticks=limit)
+                colocate(model)
+                order = fixture_order(model, customer_pos=(10, 0))
+                restaurant = model.merchants_by_id[order.food.merchant_id]
+                store = model.merchants_by_id[order.grocery.merchant_id]
+                model.grid.move_agent(restaurant, (2, 0))
+                model.grid.move_agent(store, (5, 0))
+                model.drivers[0].step()
+
+                self.assertEqual(model.drivers[0].current_order_id is not None, assigned)
+                self.assertEqual(order.status, OrderStatus.ASSIGNED if assigned else OrderStatus.AVAILABLE)
+
+    def test_food_first_route_limit_uses_route_order(self):
+        model = fixture_model(1, pickup_order="food_first", max_extra_service_ticks=0)
+        colocate(model)
+        order = fixture_order(model, customer_pos=(10, 0))
+        restaurant = model.merchants_by_id[order.food.merchant_id]
+        store = model.merchants_by_id[order.grocery.merchant_id]
+        model.grid.move_agent(restaurant, (2, 0))
+        model.grid.move_agent(store, (5, 0))
+
+        model.drivers[0].step()
+
+        self.assertEqual(model.drivers[0].current_order_id, order.order_id)
+        self.assertEqual(model.drivers[0].state, DriverState.FOOD_TRAVEL)
+
+    def test_food_first_movement_legs_follow_configured_pickup_order(self):
+        model = fixture_model(1, pickup_order="food_first")
+        colocate(model)
+        order = fixture_order(model, customer_pos=(10, 0))
+        restaurant = model.merchants_by_id[order.food.merchant_id]
+        store = model.merchants_by_id[order.grocery.merchant_id]
+        model.grid.move_agent(restaurant, (2, 0))
+        model.grid.move_agent(store, (5, 0))
+        driver = model.drivers[0]
+        driver.current_order_id = order.order_id
+
+        driver.state = DriverState.FOOD_TRAVEL
+        for _ in range(2):
+            driver._move(order, driver.state)
+        driver.state = DriverState.GROCERY_TRAVEL
+        for _ in range(3):
+            driver._move(order, driver.state)
+        driver.state = DriverState.DELIVER
+        for _ in range(5):
+            driver._move(order, driver.state)
+
+        self.assertEqual(order.first_pickup_moves, 2)
+        self.assertEqual(order.store_to_restaurant_moves, 3)
+        self.assertEqual(order.restaurant_to_customer_moves, 5)
+        self.assertEqual(order.movement_count, 10)
+
     def test_matching_distance_then_fifo_then_id(self):
         model = fixture_model()
         colocate(model)
@@ -699,7 +796,10 @@ class FullRunAndExportTests(unittest.TestCase):
                                                    "num_stores": self.model.config.num_stores,
                                                    "food_preparation_multiplier": 1.0,
                                                    "grocery_preparation_multiplier": 1.0,
-                                                   "store_selection": "uniform"})
+                                                   "store_selection": "uniform",
+                                                   "pickup_order": "grocery_first",
+                                                   "max_extra_service_ticks": None,
+                                                   "order_priority": "nearest"})
             self.assertEqual(len(metadata["demand_input"]["sha256"]), 64)
             self.assertEqual(metadata["policies"]["replications"], 1)
             with self.assertRaises(FileExistsError):

@@ -114,6 +114,9 @@ class SimulationConfig:
     food_preparation_multiplier: float = 1.0
     grocery_preparation_multiplier: float = 1.0
     store_selection: str = "uniform"
+    pickup_order: str = "grocery_first"
+    max_extra_service_ticks: int | None = None
+    order_priority: str = "nearest"
 
     def __post_init__(self):
         if (isinstance(self.p_integration, bool)
@@ -135,6 +138,16 @@ class SimulationConfig:
             object.__setattr__(self, name, float(value))
         if self.store_selection not in ("uniform", "nearest_restaurant", "nearest_customer"):
             raise ValueError("store_selection must be uniform, nearest_restaurant or nearest_customer.")
+        if self.pickup_order not in ("grocery_first", "food_first"):
+            raise ValueError("pickup_order must be grocery_first or food_first.")
+        if self.order_priority not in ("highest_value", "nearest", "oldest"):
+            raise ValueError("order_priority must be highest_value, nearest or oldest.")
+        for name in ("max_extra_service_ticks",):
+            value = getattr(self, name)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, Integral) or value < 0):
+                raise ValueError(f"{name} must be a nonnegative integer or None.")
+            if value is not None:
+                object.__setattr__(self, name, int(value))
         object.__setattr__(self, "p_integration", float(self.p_integration))
         object.__setattr__(self, "seed", int(self.seed))
         object.__setattr__(self, "demand_csv", Path(self.demand_csv).expanduser().resolve())
@@ -435,7 +448,8 @@ class Merchant(mesa.Agent):
             and driver.current_order_id == order.order_id
             and driver.pos == self.pos
             and driver.state == self.pickup_state
-            and (self.kind == "GROCERY" or order.grocery is None
+            and (order.grocery is None or self.model.config.pickup_order == "food_first"
+                 or self.kind == "GROCERY"
                  or order.grocery.status == ComponentStatus.HANDED_OVER)
         )
 
@@ -479,32 +493,65 @@ class Driver(mesa.Agent):
             return []
         order = self.model.orders[self.current_order_id]
         stops = []
-        if self.state in (DriverState.GROCERY_TRAVEL, DriverState.GROCERY_PICKUP):
-            stops.append({"action": "GROCERY_PICKUP",
-                          "pos": tuple(self.model.merchants_by_id[order.grocery.merchant_id].pos)})
-        if self.state != DriverState.DELIVER:
-            stops.append({"action": "FOOD_PICKUP",
-                          "pos": tuple(self.model.merchants_by_id[order.food.merchant_id].pos)})
+        if self.state == DriverState.DELIVER:
+            return [{"action": "DELIVER", "pos": order.customer_pos}]
+        sequence = (("GROCERY_PICKUP", order.grocery, DriverState.GROCERY_TRAVEL, DriverState.GROCERY_PICKUP),
+                    ("FOOD_PICKUP", order.food, DriverState.FOOD_TRAVEL, DriverState.FOOD_PICKUP))
+        if order.grocery is not None and self.model.config.pickup_order == "food_first":
+            sequence = tuple(reversed(sequence))
+        start = next((i for i, (_, _, travel, pickup) in enumerate(sequence)
+                      if self.state in (travel, pickup)), 0)
+        for action, component, _, _ in sequence[start:]:
+            if component is not None and component.status != ComponentStatus.HANDED_OVER:
+                stops.append({"action": action,
+                              "pos": tuple(self.model.merchants_by_id[component.merchant_id].pos)})
         stops.append({"action": "DELIVER", "pos": order.customer_pos})
         return stops
 
     def _claim_order(self):
-        """PDF §1.7: driver-owned matching, distance/FIFO/order-ID ranking."""
+        """Match the idle Driver to its highest-ranked route-eligible order."""
         if self.current_order_id is not None:
             raise RuntimeError("An idle driver cannot hold an operational order.")
         candidates = [o for o in self.model.active_orders.values() if o.status == OrderStatus.AVAILABLE]
         if not candidates:
             return
         def rank(order):
-            first = order.grocery if order.grocery is not None else order.food
+            first = ((order.grocery if self.model.config.pickup_order == "grocery_first" else order.food)
+                     if order.grocery is not None else order.food)
             pos = self.model.merchants_by_id[first.merchant_id].pos
-            return manhattan(self.pos, pos), order.created_tick, order.order_id
-        order = min(candidates, key=rank)
+            distance = manhattan(self.pos, pos)
+            # Lower creation ticks are older and should sort first in tuple ranking.
+            age_priority = order.created_tick
+            if self.model.config.order_priority == "highest_value":
+                basket_value = order.food.item_value + (order.grocery.item_value if order.grocery else 0)
+                return -basket_value, age_priority, distance, order.order_id
+            if self.model.config.order_priority == "oldest":
+                return age_priority, distance, order.order_id
+            return distance, age_priority, order.order_id
+        eligible = []
+        for order in candidates:
+            if order.grocery is not None:
+                food_pos = self.model.merchants_by_id[order.food.merchant_id].pos
+                grocery_pos = self.model.merchants_by_id[order.grocery.merchant_id].pos
+                first, second = ((grocery_pos, food_pos) if self.model.config.pickup_order == "grocery_first"
+                                 else (food_pos, grocery_pos))
+                food_only_steps = manhattan(self.pos, food_pos) + manhattan(food_pos, order.customer_pos)
+                integrated_steps = (manhattan(self.pos, first) + manhattan(first, second)
+                                    + manhattan(second, order.customer_pos))
+                extra_time = max(0, integrated_steps - food_only_steps)
+                if (self.model.config.max_extra_service_ticks is not None
+                        and extra_time > self.model.config.max_extra_service_ticks):
+                    continue
+            eligible.append(order)
+        if not eligible:
+            return
+        order = min(eligible, key=rank)
         order.status = OrderStatus.ASSIGNED
         order.assigned_driver_id = self.unique_id
         order.assigned_tick = self.model.tick_counter
         self.current_order_id = order.order_id
-        self.state = DriverState.GROCERY_TRAVEL if order.grocery is not None else DriverState.FOOD_TRAVEL
+        self.state = (DriverState.GROCERY_TRAVEL if order.grocery is not None
+                      and self.model.config.pickup_order == "grocery_first" else DriverState.FOOD_TRAVEL)
 
     def _move(self, order: Order, state: DriverState):
         """PDF §1.8,1.17: choose an orthogonal step by squared Euclidean score."""
@@ -521,10 +568,19 @@ class Driver(mesa.Agent):
             self.movement_count += 1
             if state == DriverState.DELIVER:
                 order.restaurant_to_customer_moves += 1
-            elif state == DriverState.FOOD_TRAVEL and order.grocery is not None:
-                order.store_to_restaurant_moves += 1
             else:
-                order.first_pickup_moves += 1
+                first_pickup_state = (
+                    DriverState.GROCERY_TRAVEL
+                    if order.grocery is not None and self.model.config.pickup_order == "grocery_first"
+                    else DriverState.FOOD_TRAVEL
+                )
+                if state == first_pickup_state:
+                    order.first_pickup_moves += 1
+                elif order.grocery is not None:
+                    # Retain the legacy field name for the undirected inter-merchant leg.
+                    order.store_to_restaurant_moves += 1
+                else:
+                    order.first_pickup_moves += 1
 
     def step(self):
         """PDF Algorithm 1: execute exactly the initial state branch."""
@@ -547,12 +603,16 @@ class Driver(mesa.Agent):
                     order.food_arrival_tick = self.model.tick_counter
         elif initial_state == DriverState.GROCERY_PICKUP:
             if order.grocery.status == ComponentStatus.HANDED_OVER:
-                self.state = DriverState.FOOD_TRAVEL
+                self.state = (DriverState.FOOD_TRAVEL if self.model.config.pickup_order == "grocery_first"
+                              else DriverState.DELIVER)
             else:
                 order.grocery_pickup_wait_ticks += 1
         elif initial_state == DriverState.FOOD_PICKUP:
             if order.food.status == ComponentStatus.HANDED_OVER:
-                self.state = DriverState.DELIVER
+                self.state = (DriverState.GROCERY_TRAVEL
+                              if order.grocery is not None
+                              and self.model.config.pickup_order == "food_first"
+                              else DriverState.DELIVER)
             else:
                 order.food_pickup_wait_ticks += 1
         elif initial_state == DriverState.DELIVER:
@@ -995,7 +1055,10 @@ class IntegratedDeliveryModel(mesa.Model):
                        "num_stores": self.config.num_stores,
                        "food_preparation_multiplier": self.config.food_preparation_multiplier,
                        "grocery_preparation_multiplier": self.config.grocery_preparation_multiplier,
-                       "store_selection": self.config.store_selection},
+                       "store_selection": self.config.store_selection,
+                       "pickup_order": self.config.pickup_order,
+                       "max_extra_service_ticks": self.config.max_extra_service_ticks,
+                       "order_priority": self.config.order_priority},
             "experiment_scenario": ({"sha256": self.experiment_scenario.sha256,
                                      "seed": self.experiment_scenario.seed,
                                      "demand_sha256": self.experiment_scenario.demand_sha256}
@@ -1159,6 +1222,10 @@ def add_simulation_arguments(parser: argparse.ArgumentParser):
     parser.add_argument("--grocery-preparation-multiplier", type=float, default=1.0)
     parser.add_argument("--store-selection", choices=("uniform", "nearest_restaurant", "nearest_customer"),
                         default="uniform")
+    parser.add_argument("--pickup-order", choices=("grocery_first", "food_first"), default="grocery_first")
+    parser.add_argument("--max-extra-service-ticks", type=int, default=None,
+                        help="Maximum added travel ticks versus food-only routing; None disables the limit.")
+    parser.add_argument("--order-priority", choices=("highest_value", "nearest", "oldest"), default="nearest")
     parser.add_argument("--output-dir", type=Path, default=None,
                         help="New or empty output directory; otherwise a unique run directory is created.")
 
@@ -1169,7 +1236,9 @@ def config_from_args(args: argparse.Namespace) -> SimulationConfig:
                             num_stores=args.num_stores,
                             food_preparation_multiplier=args.food_preparation_multiplier,
                             grocery_preparation_multiplier=args.grocery_preparation_multiplier,
-                            store_selection=args.store_selection)
+                            store_selection=args.store_selection, pickup_order=args.pickup_order,
+                            max_extra_service_ticks=args.max_extra_service_ticks,
+                            order_priority=args.order_priority)
 
 
 def main(argv: list[str] | None = None) -> None:
