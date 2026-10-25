@@ -1,65 +1,35 @@
-# Kelompok KPI Eksperimen
+# KPI output eksperimen
 
-Dokumen ini merangkum KPI yang saat ini diekspor pada setiap run eksperimen. Daftar dan status KPI primer masih dapat diperbarui setelah keputusan penelitian ditetapkan.
+`src/simulation_experiments.py` mengekspor satu `simulation_results.csv`. Satu baris adalah satu run pada satu replikasi dan skenario.
 
-Waktu dinyatakan dalam tick simulasi (1 tick = 1 menit). KPI pengalaman integrated bernilai kosong jika run tidak menghasilkan order integrated. Rata-rata waktu dihitung dari order yang memiliki pengamatan.
+- DOE: **30 kolom** = `replication`, `seed`, `scenario_id`, `service_configuration`, `order_priority`, lalu 25 KPI sesuai urutan tabel/daftar kode. Faktor pertama memiliki level `food_only` (`p_integration=0`) dan `food_grocery` (`p_integration=0.44`); faktor kedua memiliki level `nearest` dan `oldest`.
+- Sensitivity: **34 kolom** = `replication`, `seed`, `scenario_id`, `p_integration`, `daily_customers`, `food_preparation_multiplier`, `grocery_preparation_multiplier`, `service_configuration`, `order_priority`, lalu 25 KPI yang sama. Empat konteks tetap dicatat untuk membedakan kondisi sensitivity dan pasangan food-only; sensitivity dijalankan terpisah dengan order priority pilihan pengguna.
+- `store_selection`, `pickup_order`, dan `max_extra_service_ticks` adalah pengaturan tetap internal, bukan faktor output: nearest Restaurant, grocery-first, dan tanpa batas tambahan rute.
+- `condition`, `mode`, dan `policy_id` tidak diekspor. `scenario_id` memakai P01–P04 untuk DOE, serta P_SELECTED/P_BASELINE untuk sensitivity.
+- CSV lama tidak dimigrasikan otomatis oleh controller. Ringkasan engine tetap menyimpan KPI diagnostik lama untuk pemakai lain.
 
-## Produktivitas dan efisiensi
+Nilai uang berupa rupiah Decimal tanpa pembulatan. Rasio dengan penyebut nol dan rata-rata tanpa pengamatan ditulis kosong. Persentase menggunakan skala 0–100. Satu tick = satu menit. Throughput Driver dan merchant menggunakan jumlah agen dikali lama simulasi, termasuk agen menganggur; pendapatan dan laba adalah total seluruh agen selama run.
 
-| KPI | Penjelasan singkat |
-|---|---|
-| `service_units_per_driver_hour` | Unit layanan selesai per jam untuk setiap Driver yang tersedia. Satu order food selesai = 1 unit; grocery pada order integrated yang selesai = 1 unit tambahan. |
-| `service_units_per_busy_driver_hour` | Unit layanan selesai per jam kerja Driver yang tercatat sibuk. |
-| `service_units_per_km` | Unit layanan selesai per kilometer perjalanan Driver. |
+| Indikator | Customer | Driver | Restaurant | Store |
+|---|---|---|---|---|
+| Productivity | `customer_items_per_order` | `driver_throughput_orders_per_hour`; `driver_travel_efficiency_orders_per_km` | `restaurant_throughput_units_per_hour` | `store_throughput_units_per_hour` |
+| Service performance | `customer_completion_rate_pct`; `customer_fulfillment_time_minutes` | `driver_assignment_wait_minutes`; `driver_pickup_wait_minutes` | `restaurant_completion_rate_pct`; `restaurant_pickup_wait_minutes` | `store_completion_rate_pct`; `store_pickup_wait_minutes` |
+| Economic performance | `customer_delivery_fee_per_order_rp` | `driver_revenue_rp`; `driver_operating_profit_rp` | `restaurant_revenue_rp`; `restaurant_cancellation_loss_rp` | `store_revenue_rp`; `store_cancellation_loss_rp` |
+| Emission | `customer_emission_per_completed_order_kg_co2e` | `driver_total_travel_emission_kg_co2e`; `driver_empty_travel_emission_kg_co2e` | `restaurant_emission_per_delivered_unit_kg_co2e` | `store_emission_per_delivered_unit_kg_co2e` |
 
-## Layanan food
+## Definisi pengukuran
 
-Semua KPI pada kelompok ini mencakup seluruh order, karena setiap order simulasi memiliki komponen food.
-
-| KPI | Penjelasan singkat |
-|---|---|
-| `food_completion_rate` | Proporsi order food yang selesai dari seluruh order. |
-| `food_cancellation_rate` | Proporsi order yang dibatalkan dari seluruh order. |
-| `food_unfinished_rate` | Proporsi order yang masih aktif saat simulasi berakhir. |
-| `mean_food_completion_ticks` | Rata-rata waktu dari order dibuat sampai selesai, untuk order yang selesai. |
-| `mean_food_pickup_wait_ticks` | Rata-rata waktu tunggu Driver saat pickup food, untuk pickup yang teramati sampai serah-terima. |
-| `mean_food_post_pickup_delivery_ticks` | Rata-rata waktu dari food diserahterimakan kepada Driver sampai order diantar, untuk order yang selesai. |
-
-## Pengalaman order integrated
-
-KPI dibatasi pada order yang terpilih menjadi integrated.
-
-| KPI | Penjelasan singkat |
-|---|---|
-| `integrated_completion_rate` | Proporsi order integrated yang selesai. |
-| `integrated_cancellation_rate` | Proporsi order integrated yang dibatalkan. |
-| `integrated_unfinished_rate` | Proporsi order integrated yang masih aktif saat simulasi berakhir. |
-| `mean_integrated_completion_ticks` | Rata-rata waktu dari order integrated dibuat sampai selesai, untuk order yang selesai. |
-| `mean_integrated_food_pickup_wait_ticks` | Rata-rata waktu tunggu Driver untuk pickup food pada order integrated. |
-| `mean_integrated_grocery_pickup_wait_ticks` | Rata-rata waktu tunggu Driver untuk pickup grocery pada order integrated. |
-
-## Keuangan
-
-Nilai per order dihitung dengan membagi nilai agregat run dengan jumlah order yang dihasilkan.
-
-| KPI | Penjelasan singkat |
-|---|---|
-| `platform_revenue_per_order` | Pendapatan platform rata-rata per order. |
-| `driver_revenue_per_order` | Pendapatan Driver rata-rata per order. |
-| `merchant_revenue_per_order` | Pendapatan gabungan Restaurant dan Grocery Store rata-rata per order. |
-| `driver_profit_per_order` | Pendapatan Driver setelah biaya operasional model, rata-rata per order. |
-| `driver_profit_per_driver` | Total profit armada dibagi jumlah Driver; rata-rata profit harian per Driver. |
-
-## Emisi dan utilisasi
-
-| KPI | Penjelasan singkat |
-|---|---|
-| `emission_intensity_per_service_unit` | Emisi model dibagi unit layanan yang selesai. Satuan emisi mengikuti model dan belum dikalibrasi sebagai CO₂e. |
-| `total_emission_units` | Total unit emisi yang dihasilkan selama run. |
-| `emission_units_per_order` | Total unit emisi dibagi jumlah order yang dihasilkan. |
-| `emission_units_per_completed_order` | Total unit emisi dibagi jumlah order selesai; kosong jika tidak ada order selesai. |
-| `driver_utilization` | Proporsi waktu sibuk seluruh Driver terhadap total waktu tersedia armada. |
-
-## Kolom pendamping
-
-`run_summaries.csv` juga menyimpan jumlah order dibuat, integrated, selesai, dibatalkan, dan masih aktif; unit layanan food/grocery yang selesai; serta jumlah pengamatan untuk beberapa KPI waktu. Kolom tersebut membantu membaca penyebut dan cakupan KPI, tetapi bukan KPI tambahan dalam daftar di atas.
+- Item Customer: jumlah komponen seluruh order / jumlah order dibuat. Model mempunyai satu porsi food per order, ditambah satu unit pesanan grocery untuk integrated; tidak memodelkan jumlah barang fisik dalam keranjang grocery.
+- Customer selesai: order berstatus COMPLETED / seluruh order dibuat × 100. Waktu pemenuhan: rata-rata created sampai completed pada order selesai. Biaya pengiriman: rata-rata delivery_fee pada order selesai, bukan seluruh pembayaran produk dan pajak.
+- Throughput Driver: jumlah order COMPLETED / (jumlah Driver × jam simulasi). Satu integrated tetap satu pesanan. Efisiensi perjalanan: jumlah order COMPLETED / seluruh km armada, termasuk perjalanan order yang belum selesai.
+- Tunggu penugasan Driver: rata-rata episode sejak tersedia hingga assignment berikutnya; episode awal dimulai tick 0 dan setelah delivery dimulai tick berikutnya. Episode yang belum berakhir tidak masuk rata-rata. Ini berbeda dari waktu order menunggu assignment.
+- Tunggu pickup Driver: rata-rata aktivasi menunggu serah-terima per komponen yang telah diserahkan, termasuk nilai nol; pickup belum selesai dikecualikan.
+- Throughput Restaurant/Store: jumlah komponen diserahkan / (jumlah agen jenis tersebut × jam simulasi). Unit Restaurant adalah porsi; unit Store adalah pesanan grocery.
+- Penyelesaian Restaurant/Store: komponen diserahkan / komponen diterima × 100. Serah-terima dapat terjadi sebelum Customer COMPLETED. Tunggu pickup merchant: rata-rata handed_over_tick − ready_tick; komponen belum diserahkan dikecualikan.
+- Pendapatan: pembayaran yang sudah diselesaikan engine pada COMPLETED. Laba Driver: pendapatan dikurangi biaya seluruh perpindahan aktual.
+- Kerugian pembatalan: nilai produk sebelum pajak/komisi pada kejadian PREPARATION_STOPPED, mengikuti pencatatan kerugian yang sudah ada. Ini proksi nilai produk saat persiapan dihentikan, bukan estimasi biaya bahan aktual; kejadian pembuangan food siap dan pengembalian grocery tidak diberi biaya baru. Tidak mengubah settlement atau mengurangi pendapatan sekali lagi.
+- Emisi: EMISSION_PER_STEP saat ini 30 gram CO2 per perpindahan aktual, dibagi 1.000 untuk kg. Kolom kg_co2e menggunakan CO2 tersebut sebagai proksi CO2e; tidak mencakup gas lain, produksi energi, atau siklus hidup kendaraan.
+- Emisi kosong Driver: perpindahan sampai pickup pertama; sebelum komponen apapun diambil. Driver tidak bergerak saat IDLE. Termasuk perjalanan order yang belum selesai.
+- Emisi Customer: seluruh emisi perjalanan armada / jumlah order COMPLETED.
+- Emisi Restaurant/Store: setiap rute food-only dialokasikan seluruhnya ke food; rute integrated dibagi rata ke food dan grocery. Alokasi mencakup perjalanan order belum selesai. Total alokasi masing-masing jenis / jumlah komponen jenis tersebut yang sudah diserahkan. Alokasi kedua jenis menjumlah ke total emisi armada; bukan estimasi emisi marginal grocery.
+- Pada baseline tanpa grocery, throughput dan pendapatan/kerugian Store bernilai nol; persentase, waktu, dan intensitas Store kosong karena tidak ada pengamatan/penyebut.

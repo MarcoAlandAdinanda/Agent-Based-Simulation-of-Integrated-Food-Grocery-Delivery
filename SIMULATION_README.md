@@ -38,38 +38,39 @@ dari `DEFAULT_DEMAND_CSV`, sedangkan total order harian diatur oleh
 `DAILY_CUSTOMERS` atau `--daily-customers`. Restart proses Python setelah
 mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 
-### Main experiment: policy DOE 2 x 2
+### Main experiment: service-configuration DOE 2 x 2
 
 `src/simulation_experiments.py` is the main experiment script. Its default mode is
-DOE 2 x 2 (4 policy cells), with context sensitivity invoked separately.
+DOE 2 x 2 (4 cells), with context sensitivity invoked separately.
 The DOE tests these factors:
 
 | Factor | Levels |
 |---|---|
-| `store_selection` | `nearest_restaurant`, `nearest_customer` |
+| `service_configuration` | `food_only` (`p_integration=0`), `food_grocery` (`p_integration=0.44`) |
 | `order_priority` | `nearest`, `oldest` |
 
-Both modes fix `pickup_order=grocery_first` and `max_extra_service_ticks=None`
-(no added-travel limit). These are recorded settings, not experimental factors.
-The DOE holds context at p=0.44, 300 daily orders, preparation multipliers 1.0,
-12 Drivers and 15 Grocery Stores. One food-only control per replication is shared by
-all DOE cells, using the reference policy (`uniform`, no route limit,
-`grocery_first`, `nearest`). Sensitivity instead pairs each context with a
-food-only run using the same manually selected policy. Example:
+Both modes fix `store_selection=nearest_restaurant`,
+`pickup_order=grocery_first`, and `max_extra_service_ticks=None` (no
+added-travel limit). These are recorded settings, not experimental factors. The
+DOE holds context at 300 daily orders, preparation multipliers 1.0, 12 Drivers
+and 15 Grocery Stores. Food-only and food-grocery cells use the same fixed
+settings and are crossed with both priority rules. Sensitivity instead pairs
+each context with a food-only run using the same manually selected order
+priority. Example:
 
 ```powershell
 python -B src/simulation_experiments.py --replications 30
 ```
 
 For an output-table preview, `--replications 1` is allowed; it runs all 4 DOE
-cells plus the shared baseline for one seed (5 runs; 150 runs at 30 replications).
+cells for one seed (4 runs; 120 runs at 30 replications).
 A single replication is descriptive
 only: paired confidence intervals and significance tests are unavailable.
 
 After reviewing the DOE, run sensitivity as a separate command and explicitly
-pass the selected policy from the DOE. Only `--store-selection` and
-`--order-priority` are required, each selected from the DOE levels. The controller
-does not select a policy automatically. The sensitivity grid varies
+pass the selected `--order-priority` from the DOE. The controller does not
+select a priority automatically. Store selection remains fixed at
+`nearest_restaurant`. The sensitivity grid varies
 integration probability, daily demand, and the two preparation multipliers one
 at a time; each context is paired with food-only under the same seed, context,
 and selected policy. Its levels remain p=0.22/0.44/0.66, daily orders=150/300/450,
@@ -79,16 +80,16 @@ controls per replication. Driver and Store counts remain fixed:
 
 ```powershell
 python -B src/simulation_experiments.py --mode sensitivity --replications 30 `
-  --store-selection nearest_restaurant --order-priority nearest
+  --order-priority nearest
 ```
 
 Each experiment writes only `simulation_results.csv` under a new output directory.
 Each row contains the replication, seed, condition, policy/context settings and
-per-run KPIs. DOE policy IDs are `P01`=nearest_restaurant/nearest,
-`P02`=nearest_restaurant/oldest, `P03`=nearest_customer/nearest,
-`P04`=nearest_customer/oldest. Baselines use `P_BASELINE`; sensitivity uses
-`P_SELECTED` for the manually supplied policy. Statistical analysis is performed
-separately from the experiment controllers.
+per-run KPIs. DOE IDs are `P01`=food-only/nearest,
+`P02`=food-only/oldest, `P03`=food-grocery/nearest, and
+`P04`=food-grocery/oldest. Sensitivity uses `P_SELECTED` and `P_BASELINE` for
+the manually selected priority. Statistical analysis is performed separately
+from the experiment controllers.
 The engine's optional added-time eligibility measure is the integrated Manhattan
 route minus the food-only route for that Driver/order; this limit is disabled in
 the two-factor experiment. For the tested priority rules,
@@ -104,9 +105,10 @@ first; `first_pickup_moves` always records Driver-to-first-pickup movement.
 Historical 54-cell outputs, including
 `output/experiments/policy_doe_50rep_20261014`, retain their original files, design
 and policy IDs; their IDs must not be interpreted using the new four-cell mapping.
-The policy controller no longer accepts `--pickup-order` or
-`--max-extra-service-ticks`; the standalone engine still supports these options,
-`uniform` Store selection, and `highest_value` priority.
+The experiment controller no longer accepts `--store-selection`,
+`--pickup-order`, or `--max-extra-service-ticks`; the standalone engine still
+supports these options, `uniform`/nearest Store selection, and `highest_value`
+priority.
 
 The experiment controller exports only `simulation_results.csv`, containing policy
 and context settings, replication seeds and per-run KPIs. Shared scenarios and

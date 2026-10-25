@@ -66,10 +66,10 @@ DRIVER_DELIVERY_FEE_SHARE = Decimal("1") - DRIVER_PLATFORM_SHARE
 # proceeds (item value plus modeled tax). It is not an official Grab tariff.
 MERCHANT_PLATFORM_SHARE = Decimal("0.1781025272727272727272727273")
 
-# Main 2 x 2 policy DOE; pickup order and route limit are fixed settings.
+# Main 2 x 2 DOE: service configuration x order priority.
 DEFAULT_REPLICATIONS = 30
-POLICY_STORE_SELECTION_LEVELS = ("nearest_restaurant", "nearest_customer")
 POLICY_ORDER_PRIORITY_LEVELS = ("nearest", "oldest")
+POLICY_FIXED_STORE_SELECTION = "nearest_restaurant"
 POLICY_FIXED_PICKUP_ORDER = "grocery_first"
 POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS = None
 DEFAULT_VISUALIZER_INTERVAL_MS = 50

@@ -1,4 +1,4 @@
-"""Checks for the separate policy DOE and context-sensitivity controller."""
+"""Checks for the service-configuration DOE and context-sensitivity controller."""
 
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ def args_for(mode: str, output_dir: Path, **overrides):
         "seed_start": 10,
         "demand_csv": policy.DEFAULT_DEMAND_CSV,
         "output_dir": output_dir,
-        "store_selection": None,
         "order_priority": None,
     }
     values.update(overrides)
@@ -49,7 +48,7 @@ class PolicyControllerTests(unittest.TestCase):
             mocked.start()
             self.addCleanup(mocked.stop)
 
-    def test_doe_has_four_policy_cells_and_reference_baseline(self):
+    def test_doe_crosses_service_configuration_and_order_priority(self):
         with TemporaryDirectory() as temporary:
             output_dir = Path(temporary) / "doe"
             policy.main(["--replications", "2", "--seed-start", "10",
@@ -58,21 +57,28 @@ class PolicyControllerTests(unittest.TestCase):
             with (output_dir / "simulation_results.csv").open(newline="", encoding="utf-8") as handle:
                 runs = list(csv.DictReader(handle))
             self.assertEqual([p.name for p in output_dir.iterdir()], ["simulation_results.csv"])
-            baselines = [config for config in FakeModel.configs if config.p_integration == 0]
+            food_only = [config for config in FakeModel.configs if config.p_integration == 0]
+            food_grocery = [config for config in FakeModel.configs if config.p_integration > 0]
 
-            self.assertEqual(len(list(policy._policies())), 4)
-            self.assertEqual(len(runs), 10)
+            self.assertEqual(len(policy._conditions("doe")), 4)
+            self.assertEqual(len(runs), 8)
+            self.assertTrue({"condition", "mode", "policy_id"}.isdisjoint(runs[0]))
+            self.assertIn("scenario_id", runs[0])
+            self.assertEqual(list(runs[0]), ["replication", "seed", "scenario_id",
+                                           "service_configuration", "order_priority", "metric"])
             self.assertEqual(
-                {(r["store_selection"], r["order_priority"]) for r in runs if r["policy_id"] != "P_BASELINE"},
-                {("nearest_restaurant", "nearest"), ("nearest_restaurant", "oldest"),
-                 ("nearest_customer", "nearest"), ("nearest_customer", "oldest")})
+                {(r["service_configuration"], r["order_priority"]) for r in runs},
+                {("food_only", "nearest"), ("food_only", "oldest"),
+                 ("food_grocery", "nearest"), ("food_grocery", "oldest")})
             self.assertTrue(all(c.pickup_order == "grocery_first" and
                                 c.max_extra_service_ticks is None for c in FakeModel.configs))
-            self.assertEqual(len(baselines), 2)
-            self.assertTrue(all(config.order_priority == "nearest" for config in baselines))
-            self.assertTrue(all(config.max_extra_service_ticks is None for config in baselines))
-            self.assertEqual({r["policy_id"] for r in runs},
-                             {"P_BASELINE", "P01", "P02", "P03", "P04"})
+            self.assertTrue(all(c.store_selection == "nearest_restaurant" for c in FakeModel.configs))
+            self.assertEqual(len(food_only), 4)
+            self.assertEqual(len(food_grocery), 4)
+            self.assertEqual({c.order_priority for c in food_only}, {"nearest", "oldest"})
+            self.assertEqual({c.order_priority for c in food_grocery}, {"nearest", "oldest"})
+            self.assertEqual({r["scenario_id"] for r in runs},
+                             {"P01", "P02", "P03", "P04"})
             self.assertEqual({r["seed"] for r in runs}, {"10", "11"})
 
     def test_sensitivity_requires_explicit_policy_and_pairs_same_policy(self):
@@ -84,7 +90,6 @@ class PolicyControllerTests(unittest.TestCase):
 
             output_dir = Path(temporary) / "sensitivity"
             selected = {
-                "store_selection": "nearest_customer",
                 "order_priority": "oldest",
             }
             policy.run(args_for("sensitivity", output_dir, **selected))
@@ -92,6 +97,8 @@ class PolicyControllerTests(unittest.TestCase):
             baselines = [config for config in FakeModel.configs if config.p_integration == 0]
             self.assertTrue(baselines)
             self.assertTrue(all(config.order_priority == "oldest" for config in baselines))
+            self.assertTrue(all(config.store_selection == "nearest_restaurant"
+                                for config in FakeModel.configs))
             self.assertTrue(all(config.pickup_order == "grocery_first" and
                                 config.max_extra_service_ticks is None for config in FakeModel.configs))
             self.assertEqual(len(FakeModel.configs), 32)  # (9 contexts + 7 controls) x 2 seeds
@@ -99,16 +106,21 @@ class PolicyControllerTests(unittest.TestCase):
             with (output_dir / "simulation_results.csv").open(newline="", encoding="utf-8") as handle:
                 runs = list(csv.DictReader(handle))
             self.assertEqual(len(runs), 32)
+            self.assertEqual(list(runs[0]), ["replication", "seed", "scenario_id",
+                                           "p_integration", "daily_customers",
+                                           "food_preparation_multiplier", "grocery_preparation_multiplier",
+                                           "service_configuration", "order_priority", "metric"])
+            self.assertTrue({"condition", "mode", "policy_id"}.isdisjoint(runs[0]))
+            self.assertIn("scenario_id", runs[0])
             self.assertTrue(all(row["order_priority"] == "oldest" for row in runs))
-            self.assertEqual({row["policy_id"] for row in runs}, {"P_SELECTED", "P_BASELINE"})
+            self.assertEqual({row["scenario_id"] for row in runs}, {"P_SELECTED", "P_BASELINE"})
 
     def test_sensitivity_rejects_removed_policy_levels_before_writing(self):
-        for selection, priority in (("uniform", "nearest"), ("nearest_customer", "highest_value")):
-            with self.subTest(selection=selection, priority=priority), TemporaryDirectory() as temporary:
+        for priority in ("highest_value", "random"):
+            with self.subTest(priority=priority), TemporaryDirectory() as temporary:
                 output_dir = Path(temporary) / "invalid"
                 with self.assertRaisesRegex(ValueError, "selected from the DOE levels"):
-                    policy.run(args_for("sensitivity", output_dir,
-                                        store_selection=selection, order_priority=priority))
+                    policy.run(args_for("sensitivity", output_dir, order_priority=priority))
                 self.assertFalse(output_dir.exists())
 
 

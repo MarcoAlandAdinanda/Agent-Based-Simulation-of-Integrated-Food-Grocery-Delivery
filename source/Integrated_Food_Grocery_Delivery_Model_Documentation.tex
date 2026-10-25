@@ -1,5 +1,5 @@
 % Compile from the project root; see source/BUILD_DOCUMENTATION.md.
-% Current-code edition; editable LaTeX source, 13 October 2026.
+% Current-code edition; editable LaTeX source, 25 October 2026.
 \documentclass[10pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
@@ -8,7 +8,7 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,shapes.geometric,positioning,calc}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan baseline and F1-F6 full-factorial experiment, 13 October 2026}}
+\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan baseline and two-factor service-configuration DOE, 25 October 2026}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{5pt}
 \setlength{\tabcolsep}{5pt}
@@ -32,9 +32,12 @@
 \begin{center}
 {\Large\bfseries Integrated Food--Grocery Delivery ABM Documentation}\\[4pt]
 Simulation procedure, model specification baseline, agent flowcharts, and interaction matrix\\[3pt]
-{\small Current-code edition: 13 October 2026}\par
+{\small Current-code edition: 25 October 2026}\par
 \end{center}
-The Manhattan matching, tariff distance, four-direction movement and Store--Restaurant--Customer route remain the model baseline. The implemented experiment controller runs the paired F1--F6 full factorial: integration probability (0.2, 0.5, 0.8), active Drivers (9, 12, 15), daily Orders (150, 300, 450), Restaurant and Grocery Store preparation multipliers (0.75, 1, 1.25), and Store-selection policy (uniform, nearest Restaurant, nearest Customer). The 729 integrated cells are accompanied by 27 $p=0$ controls matched on fleet, demand and Restaurant preparation multiplier; Grocery preparation and Store-selection are fixed in those controls. The experiment uses one shared maximum-size seeded day block per replication. This documents implemented behavior, not empirical validation or platform policy. Export-recovery findings from 8 September 2026 and the 13 September review snapshot are retained as historical evidence in Appendices~\ref{sec:findings} and~\ref{sec:validation}.
+The Manhattan matching, tariff distance, four-direction movement and Store--Restaurant--Customer route remain the model baseline. The implemented main experiment is a paired $2\times2$ full factorial crossing service configuration (food-only, food--grocery) with Order priority (nearest, oldest). Every replication runs four cells under one shared seeded day block. The food--grocery configuration fixes Store selection at nearest Restaurant, pickup order at grocery-first and the additional-travel limit at none. This documents implemented behavior, not empirical validation or platform policy. The earlier F1--F6 design, export-recovery findings from 8 September 2026 and the 13 September review snapshot are retained as historical evidence.
+
+The main experiment and its separate OFAT context sensitivity are specified in
+Section~\ref{sec:policy-doe}.
 
 \begin{longtable}{P{18mm}P{77mm}P{66mm}}
 \caption{Notation and current values used in the simulation procedure}\label{tab:notation}\\
@@ -654,15 +657,44 @@ Money is Decimal text in CSV and a JSON string. Missing observations are CSV bla
 Default destinations use UTC timestamp plus a UUID fragment under the project output directory. A supplied destination must be new or empty; existing results are never intentionally overwritten. Seven files are written sequentially, so an I/O failure can leave a partial directory (review finding R1). Export does not advance the model or consume its RNG.
 
 \subsection{Schema and Provenance}
-Standalone \code{metadata.json} declares \code{schema_version: 7}; experiment-scenario runs declare version 8 and include \code{experiment_scenario} seed and hashes, plus the shared-random-input policy. Version 7/8 adds the two-dimensional service-level fields to the productivity and emission measures from the preceding schema; older exports are not migrated or rewritten. Both retain PREPARING-only Merchant cancellation KPIs without payment postings. Compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. The daily-count, Driver-count and Store-count flags extend the standalone CLI. Metadata config includes all three values, and the historical baseline object records the actual run population. The current controller manifest declares \code{experiment_schema_version: 14}.
+Standalone \code{metadata.json} declares \code{schema_version: 7}; experiment-scenario runs declare version 8 and include \code{experiment_scenario} seed and hashes, plus the shared-random-input policy. Version 7/8 adds the two-dimensional service-level fields to the productivity and emission measures from the preceding schema; older exports are not migrated or rewritten. Both retain PREPARING-only Merchant cancellation KPIs without payment postings. Compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. The daily-count, Driver-count and Store-count flags extend the standalone CLI. Metadata config includes all three values, and the historical baseline object records the actual run population. The historical F1--F6 manifest declared \code{experiment_schema_version: 14}; the current main controller writes only \code{simulation_results.csv}.
 
 Demand provenance includes resolved path, SHA-256 of exact bytes, column mapping, aggregation, normalized weights, hourly allocation and minute schedule. PDF provenance includes path and SHA-256 captured at model construction, or null if the file was absent. Export records Python and installed library versions and an export timestamp. No engine/visualizer source hash is included in simulation metadata; Appendix~\ref{sec:validation} separately identifies reviewed source bytes.
 
 Reproduction requires the same implementation, configuration, input bytes and compatible dependency behavior. With these held fixed, engine history and visualized playback match; timestamp, unique destination name and absolute paths are not simulation outcomes. A PDF rebuild changes its byte hash without changing the engine, so subsequent metadata can differ even if simulation history does not. The engine does not read model parameters from PDF text.
 
 \section{Paired Experiment Controller}\label{sec:experiments}
-\subsection{Research Contrast and Experimental Unit}
-The controller \controller{} evaluates 729 integrated configurations against 27 food-only controls with $p_I=0$. The integrated reference cell has $p_I=0.5$, $Q=300$ daily food-containing orders, $M=12$ Drivers, preparation multipliers of 1, and uniform Store selection. Grocery exists only as a component of an integrated food order; there is no independent grocery-demand stream. The route remains Store $\rightarrow$ Restaurant $\rightarrow$ Customer. The standalone engine retains its separate default probability of 0.44.
+\subsection{Main Two-Factor DOE}\label{sec:policy-doe}
+The controller \path{src/simulation_experiments.py} implements a $2\times2$
+full-factorial experiment. The first factor is \code{service_configuration},
+with \code{food_only} ($p_I=0$) and \code{food_grocery} ($p_I=0.44$). The
+second factor is \code{order_priority}, with \code{nearest} and \code{oldest}.
+Store selection is fixed at \code{nearest_restaurant}, pickup order is fixed at
+\code{grocery_first}, and \code{max_extra_service_ticks=None} disables the
+additional-travel limit. The remaining context is fixed at 300 daily Orders,
+12 Drivers, 15 Grocery Stores and both preparation multipliers equal to 1.
+Each independently seeded replication runs all four cells using the same
+exogenous scenario. Nearest priority ranks Manhattan distance to the first
+pickup; oldest priority ranks Order creation time first.
+
+The IDs are P01 (food-only, nearest), P02 (food-only, oldest), P03
+(food--grocery, nearest), and P04 (food--grocery, oldest). The controller writes
+one \code{simulation_results.csv}; historical 54-cell and F1--F6 outputs retain
+their original definitions and are not relabelled or recomputed by this change.
+
+Context sensitivity is a separate invocation requiring an explicit
+\code{--order-priority}; no DOE winner is selected automatically. It holds this
+priority and the three fixed policy settings constant, varying
+one context factor at a time: $p_I\in\{0.22,0.44,0.66\}$, daily demand
+$Q\in\{150,300,450\}$, and each preparation multiplier in
+$\{0.75,1,1.25\}$. This produces nine integrated contexts and seven unique
+matched food-only controls per replication. The food-only controls use the same
+priority, seed and non-probability context. The following subsections retain the
+earlier F1--F6 design as historical documentation; it is not the current main
+controller.
+
+\subsection{Historical F1--F6 Research Contrast and Experimental Unit}
+The historical controller \controller{} evaluated 729 integrated configurations against 27 food-only controls with $p_I=0$. The integrated reference cell had $p_I=0.5$, $Q=300$ daily food-containing orders, $M=12$ Drivers, preparation multipliers of 1, and uniform Store selection. Grocery exists only as a component of an integrated food order; there is no independent grocery-demand stream. The route remains Store $\rightarrow$ Restaurant $\rightarrow$ Customer. The standalone engine retains its separate default probability of 0.44.
 
 One independently seeded day block is the replication unit. For replication $r$, use $z_r=z_0+r-1$ and construct one immutable exogenous scenario $X_r$ containing creation ticks, food and potential grocery attributes, initial agent positions, integration uniforms and 1440 Driver activation permutations. Every condition in that replication uses the identical scenario and a fresh model state:
 \[
@@ -693,7 +725,7 @@ where $b(c)$ is the food-only control matched to $c$ on F2, F3 and F4. Let $\mat
 \[
  \bar d_j(c)=\frac{1}{|\mathcal O_j(c)|}\sum_{r\in\mathcal O_j(c)}d_{rj}(c).
 \]
-The current controller marks the integrated reference cell above as its primary comparison against the corresponding $p=0$ control. The controller reports pointwise percentile 95\% intervals using 10,000 bootstrap resamples of complete replication pairs separately for every condition and metric. It also tests the two-sided null hypothesis that the paired effect is zero at $\alpha=0.05$. Shapiro--Wilk is applied to the replication-level differences; failure to reject normality selects a paired $t$-test, while rejection selects the Wilcoxon signed-rank test. At least three observed pairs are required. Raw $p$-values are reported for all eligible metrics, and Holm adjustment is applied across the designated primary metrics within each condition. Paired Cohen's $d_z=\bar d/s_d$ is reported when $s_d>0$. Missing conditional-time contrasts are omitted and \code{observed_pairs} is reported; an interval is absent with fewer than two observed pairs. The default 30 replications is not a precision guarantee. Bootstrap intervals remain pointwise rather than simultaneous intervals. These tests address statistical significance, not a non-inferiority margin or threshold of practical importance.
+The historical F1--F6 controller marked the integrated reference cell above as its primary comparison against the corresponding $p=0$ control. It reported pointwise percentile 95\% intervals using 10,000 bootstrap resamples of complete replication pairs separately for every condition and metric. It also tested the two-sided null hypothesis that the paired effect was zero at $\alpha=0.05$. Shapiro--Wilk was applied to the replication-level differences; failure to reject normality selected a paired $t$-test, while rejection selected the Wilcoxon signed-rank test. At least three observed pairs were required. Raw $p$-values were reported for all eligible metrics, and Holm adjustment was applied across the designated primary metrics within each condition. Paired Cohen's $d_z=\bar d/s_d$ was reported when $s_d>0$. Missing conditional-time contrasts were omitted and \code{observed_pairs} was reported; an interval was absent with fewer than two observed pairs. These tests addressed statistical significance, not a non-inferiority margin or threshold of practical importance.
 
 For sensitivity interpretation, the controller also calculates $d_{rj}(c)-d_{rj}(c^*)$, where $c^*$ is the reference integrated condition. The resulting \code{sensitivity_effects.csv} isolates the change in the paired integration effect.
 
@@ -771,7 +803,7 @@ The command is wrapped for readability; enter it on one line or use the shell's 
 The optional \code{--visualize-replication} selects a one-based replication; \code{--visualize-condition} chooses the standard baseline or reference integrated condition, and \code{--interval-ms} controls playback speed. The visualizer title displays the actual daily count and fleet size, and Reset reuses the selected scenario.
 
 \begin{sloppypar}
-By default, the controller creates a unique directory under \path{output/experiments}; an explicit destination must be new or empty. It writes \code{run_summaries.csv}, \code{paired_differences.csv}, \code{paired_statistics.csv}, \code{emission_statistics.csv}, and \code{service_level_statistics.csv}. It also writes \code{sensitivity_effects.csv}, saved scenario JSON files, and \code{manifest.json}. The emission table summarizes the two marginal-emission measures, output and total-emission percentage changes, and emission-output elasticity. The service-level table summarizes integrated customer experience across day blocks; paired food-protection effects remain in the paired tables. Both use pointwise bootstrap intervals. The paired statistics table additionally records the normality test, selected paired test, statistic, raw and Holm-adjusted $p$-values, significance decisions, and paired Cohen's $d_z$. Every long-form statistical table carries the canonical \code{subject}; tables also carry condition ID, Index and all six factor-level fields. The pair and statistical tables mark \code{primary_comparison} for the reference integrated cell at F1=0.5, F2=12, F3=300, F4=F5=1 and uniform Store selection; \code{primary_metric} identifies designated outcomes independently of subject.
+The historical F1--F6 controller wrote \code{run_summaries.csv}, \code{paired_differences.csv}, \code{paired_statistics.csv}, \code{emission_statistics.csv}, \code{service_level_statistics.csv}, \code{sensitivity_effects.csv}, saved scenario JSON files and \code{manifest.json}. Those artifacts retain their original definitions. The current main controller instead writes only \code{simulation_results.csv}; statistical analysis is performed separately.
 \end{sloppypar}
 
 The manifest records conditions, reference values, run/scenario counts, seeds, scenario paths/hashes, input and code hashes, generator version, metric names, the subject-centric KPI taxonomy and inferential methods. It declares \code{experiment_schema_version: 14}; this version implements the F1--F6 full factorial with matched food-only controls and Index values for the 729 factorial cells. Earlier versions added mean time measures, paired significance tests, KPI subjects and the prior probability/Store-selection sensitivity grid. Engine metadata uses standalone schema 7 and scenario schema 8. Detailed engine exports are under \path{runs/} unless suppressed. A replay is exported separately and does not enter the experiment tables.
@@ -808,7 +840,7 @@ The Merchant diagram checks cancellation first. The interaction matrix includes 
 
 \section{Validation Evidence and Review Snapshot}\label{sec:validation}
 \subsection{Current-Code Validation (19 September 2026)}
-The historical September controller suite passed 49 tests (32 engine, ten controller and seven headless visualizer tests) in the recorded environment: Python 3.12.14, Mesa 3.5.1, NumPy 2.5.2, SciPy 1.18.1, pandas 3.0.5 and Matplotlib 3.11.1. Those checks covered the previous experiment design and do not validate the current F1--F6 controller. The dated 17 September and 13 September results below are historical snapshots.
+The historical September controller suite passed 49 tests (32 engine, ten controller and seven headless visualizer tests) in the recorded environment: Python 3.12.14, Mesa 3.5.1, NumPy 2.5.2, SciPy 1.18.1, pandas 3.0.5 and Matplotlib 3.11.1. Those checks covered a previous experiment design and do not validate the current service-configuration DOE. The dated 17 September and 13 September results below are historical snapshots.
 
 \subsection{Paired-Controller Validation (17 September 2026)}
 The complete engine, controller and headless visualizer suite passed 42 tests in the existing \code{abms} environment. The three controller tests check shared food inputs and Driver activation across policies, paired CSV arithmetic and bootstrap interval presence, and visualizer Reset with the same scenario. A separate two-replication smoke run at $p^*=0.5$ with sensitivity points $0$ and $1$ produced six complete seven-file engine exports, two scenario JSON files, paired differences, statistics and a manifest. These are software acceptance checks using illustrative parameters, not empirical findings or sufficient replication for research inference. The historical 13 September review snapshot follows.

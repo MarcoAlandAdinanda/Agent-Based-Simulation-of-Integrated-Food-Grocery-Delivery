@@ -2,7 +2,19 @@
 
 The editable source is `Integrated_Food_Grocery_Delivery_Model_Documentation.tex` in this directory. It contains the complete document, native TikZ diagrams, historical review findings, 39-test evidence index, and 28-row traceability matrix. No extracted PDF images or generated include files are required to build it.
 
-The current-code edition documents the paired F1-F6 full factorial: 729 integrated cells plus 27 matched food-only controls per replication. The six factors are integration probability, active Driver count, daily demand, Restaurant preparation multiplier, Grocery preparation multiplier, and Grocery Store selection. The 13 and 17 September validation notes are explicitly historical.
+The current-code edition documents the main paired 2 x 2 experiment. Its factors
+are service configuration (`food_only`, `food_grocery`) and Order priority
+(`nearest`, `oldest`). The 13 and 17 September validation notes and the older
+F1-F6 full-factorial design are explicitly historical.
+
+The controller is `src/simulation_experiments.py`. It runs four cells per
+replication: food-only/nearest, food-only/oldest, food-grocery/nearest and
+food-grocery/oldest. Store selection is fixed at `nearest_restaurant`, pickup is
+fixed grocery-first, and the added-travel limit is disabled. Separate OFAT
+context sensitivity requires only the selected Order priority. Historical
+54-cell and F1-F6 results retain their original definitions and are not
+relabelled. Rebuild the PDF after this source change; editing the TeX source
+alone does not update the existing PDF.
 
 KPI documentation is organized by measured subject: Customer, Driver, Merchant,
 Platform, Environment and System. Research questions select outcomes across
@@ -88,7 +100,7 @@ Rebuilding changes PDF bytes and therefore the SHA-256 stored in metadata for ne
 The previous controller suite passed **50 tests** in the available project environment,
 with the dependency versions recorded below. It covered the earlier probability,
 Store-count and Store-selection grid. Its results do not validate the current
-F1–F6 design, which has 756 runs per replication.
+service-configuration DOE.
 
 The recorded validation stack was Python 3.12.14, Mesa 3.5.1, NumPy 2.5.2,
 SciPy 1.18.1, pandas 3.0.5 and Matplotlib 3.11.1.

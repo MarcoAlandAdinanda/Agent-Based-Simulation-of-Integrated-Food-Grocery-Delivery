@@ -124,7 +124,7 @@ class SharedScenarioTests(unittest.TestCase):
                              model.stores[expected].unique_id)
 
 
-    def test_doe_exports_only_simulation_results_with_original_kpis(self):
+    def test_doe_exports_only_simulation_results_with_stakeholder_kpis(self):
         reference = {**policy.REF, "daily_customers": 24}
         with tempfile.TemporaryDirectory() as temporary:
             output_dir = Path(temporary) / "doe"
@@ -136,26 +136,31 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertEqual([p.name for p in output_dir.iterdir()], ["simulation_results.csv"])
             with (output_dir / "simulation_results.csv").open(newline="", encoding="utf-8") as handle:
                 rows = list(csv.DictReader(handle))
-            self.assertEqual(len(rows), 5)
-            self.assertEqual({row["policy_id"] for row in rows},
-                             {"P01", "P02", "P03", "P04", "P_BASELINE"})
+            self.assertEqual(len(rows), 4)
+            metadata = {"replication", "seed", "scenario_id",
+                        "service_configuration", "order_priority"}
+            self.assertEqual(len(policy.EXPERIMENT_METRICS), 25)
+            self.assertEqual(set(rows[0]), metadata | set(policy.EXPERIMENT_METRICS))
+            self.assertEqual(len(rows[0]), 30)
+            self.assertEqual({row["scenario_id"] for row in rows},
+                             {"P01", "P02", "P03", "P04"})
             scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
             for row in rows:
                 summary = IntegratedDeliveryModel(
-                    SimulationConfig(float(row["p_integration"]), seed=42,
+                    SimulationConfig(0 if row["service_configuration"] == "food_only"
+                                     else reference["p_integration"], seed=42,
                                      daily_customers=24, num_drivers=2,
-                                     store_selection=row["store_selection"],
+                                     store_selection=policy.FIXED_POLICY["store_selection"],
                                      order_priority=row["order_priority"],
-                                     pickup_order=row["pickup_order"], max_extra_service_ticks=None),
+                                     pickup_order=policy.FIXED_POLICY["pickup_order"], max_extra_service_ticks=None),
                     scenario=scenario).run()
                 self.assertEqual(row["seed"], "42")
                 self.assertEqual(row["replication"], "1")
-                self.assertEqual(row["mode"], "doe")
                 for metric, expected in policy._metric_values(summary, 2).items():
                     if expected is None:
                         self.assertEqual(row[metric], "")
                     else:
-                        self.assertAlmostEqual(float(row[metric]), expected)
+                        self.assertAlmostEqual(float(row[metric]), float(expected))
 
     def test_visualizer_reset_reuses_shared_scenario(self):
         scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
