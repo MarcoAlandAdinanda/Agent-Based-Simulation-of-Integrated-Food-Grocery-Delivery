@@ -1,5 +1,12 @@
 # Rumusan Penelitian
 
+## Kontrak pencatatan eksperimen aktif (27 Oktober 2026)
+
+Output CSV kini memakai dua kategori: **produktivitas** (17 indikator waktu, finansial dan kualitas dari Customer, Driver, Restaurant, Store, Platform) dan **emisi** (satu kolom total_emission_g_co2 untuk seluruh Driver sepanjang run). DOE berisi 23 kolom; sensitivity 27 kolom. Definisi lengkap, agregasi dan batas model mengikuti [katalog KPI](note/experiment_kpi_groups.md). Kontrak ini menggantikan daftar variabel output pada uraian konseptual di bawah; RQ dan formula analisis terdahulu bukan daftar kolom CSV aktif.
+
+Total emission hanya menghitung seluruh perpindahan aktual seluruh Driver sepanjang run x 30 gram CO2, termasuk perjalanan pesanan belum selesai. Emisi idle/menunggu merchant tidak dihitung. Biaya BBM memakai proxy biaya perjalanan Rp200/perpindahan (Rp400/km), bukan pengukuran konsumsi. Seluruh indikator Store kosong/null pada food-only karena tidak berlaku. Handover masih seketika. Hasil eksperimen terdahulu tidak dihitung ulang.
+
+
 ## Latar Belakang dan Tujuan
 
 Penelitian ini bertujuan membandingkan mode *food-only* dan *integrated* dari empat aspek: produktivitas, ekonomi, tingkat layanan (*service level*), dan emisi.

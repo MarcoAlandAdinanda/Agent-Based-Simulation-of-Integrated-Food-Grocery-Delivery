@@ -172,4 +172,4 @@ Driver diaktifkan menurut ID menaik sebagai konvensi reproduksibilitas. Method m
 
 Driver menulis assignment untuk dibaca Customer/Merchant; Merchant menulis q_mo = HANDED_OVER untuk dibaca Driver; Driver menulis DELIVERED untuk dibaca Customer. Driver tidak menulis READY, HANDED_OVER, COMPLETED, atau CANCELLED.
 
-Pada integrated order, rute grocery → restaurant berlaku meskipun restaurant lebih dekat atau sudah READY. Jika dua merchant atau Customer berbagi cell, `MoveOneStep` dapat menghasilkan nol langkah aktual; state tetap maju melalui cabang yang dijadwalkan. Tidak ada biaya/emisi untuk perubahan state tanpa gerak.
+Pada integrated order, rute grocery → restaurant berlaku meskipun restaurant lebih dekat atau sudah READY. Jika dua merchant atau Customer berbagi cell, `MoveOneStep` dapat menghasilkan nol langkah aktual; state tetap maju melalui cabang yang dijadwalkan. Tidak ada biaya/emisi perjalanan untuk perubahan state tanpa gerak. Emisi saat idle/menunggu merchant tidak dihitung.

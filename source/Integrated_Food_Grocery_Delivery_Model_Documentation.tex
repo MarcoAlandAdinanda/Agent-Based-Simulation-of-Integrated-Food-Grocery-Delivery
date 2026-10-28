@@ -1,5 +1,5 @@
 % Compile from the project root; see source/BUILD_DOCUMENTATION.md.
-% Current-code edition; editable LaTeX source, 25 October 2026.
+% Current-code edition; editable LaTeX source, 28 October 2026.
 \documentclass[10pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
@@ -8,7 +8,7 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,shapes.geometric,positioning,calc}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan baseline and two-factor service-configuration DOE, 25 October 2026}}
+\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan baseline and two-factor service-configuration DOE, 28 October 2026}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{5pt}
 \setlength{\tabcolsep}{5pt}
@@ -32,7 +32,7 @@
 \begin{center}
 {\Large\bfseries Integrated Food--Grocery Delivery ABM Documentation}\\[4pt]
 Simulation procedure, model specification baseline, agent flowcharts, and interaction matrix\\[3pt]
-{\small Current-code edition: 25 October 2026}\par
+{\small Current-code edition: 28 October 2026}\par
 \end{center}
 The Manhattan matching, tariff distance, four-direction movement and Store--Restaurant--Customer route remain the model baseline. The implemented main experiment is a paired $2\times2$ full factorial crossing service configuration (food-only, food--grocery) with Order priority (nearest, oldest). Every replication runs four cells under one shared seeded day block. The food--grocery configuration fixes Store selection at nearest Restaurant, pickup order at grocery-first and the additional-travel limit at none. This documents implemented behavior, not empirical validation or platform policy. The earlier F1--F6 design, export-recovery findings from 8 September 2026 and the 13 September review snapshot are retained as historical evidence.
 
@@ -311,8 +311,8 @@ F_o^{\rm del}=\max\{9000,2250L_o\},
 There is no ceiling to whole billed kilometers. Distances through 4 km are covered by the Rp9,000 minimum; for example, $L_o=2.5$ gives Rp9,000 and $L_o=5$ gives Rp11,250. Rp9,000 and Rp2,250/km are the midpoints of the Zone I ranges in Indonesian Ministry of Transportation Decision KP 667/2022. They are used as a generic app-based motorcycle-service proxy, not as a verified GrabFood or other platform tariff. \code{customer_payment} is a quote, including on unfinished or cancelled orders; \code{settled_customer_payment} sums quotes only for settled completed orders.
 
 \subsection{Driver Operating Cost and Emission}
-At Rp400/km and 0.5 km/orthogonal step, each actual cell change costs Rp200. Emission is 60 model units per actual step, with no physical mass unit inferred. Costs and emissions include travel to the first pickup and all later legs, even for orders unfinished at the horizon. Waiting and stationary activations generate neither. Thus
-\[\mathrm{distance}_d=0.5N_d^{\rm move},\quad \mathrm{cost}_d=200N_d^{\rm move},\quad \mathrm{emission}_d=60N_d^{\rm move}.\]
+At Rp400/km and 0.5 km/orthogonal step, each actual cell change costs Rp200. Tailpipe emission is 30 grams CO$_2$ per actual step, using the scenario factor of 60 grams/km. Movement costs and emissions include travel to the first pickup and all later legs, even for orders unfinished at the horizon. Waiting and idling generate no modeled emissions or movement costs. Thus
+\[\mathrm{distance}_d=0.5N_d^{\rm move},\quad \mathrm{cost}_d=200N_d^{\rm move},\quad \mathrm{emission}_d=30N_d^{\rm move}.\]
 
 \subsection{Revenue and Profit}
 For each completed order and Merchant component, the implemented equations remain
@@ -692,6 +692,69 @@ matched food-only controls per replication. The food-only controls use the same
 priority, seed and non-probability context. The following subsections retain the
 earlier F1--F6 design as historical documentation; it is not the current main
 controller.
+
+\subsection{Current Experiment Output: Productivity and Emissions}
+The current CSV contract replaces the previous 25 stakeholder KPIs with 18
+outcomes: 17 productivity indicators (time, finance and quality) and one total-emission
+indicator. DOE exports 23 columns: replication, seed, scenario ID, service
+configuration, Order priority, followed by the outcomes below. Sensitivity adds
+the four context fields after scenario ID, giving 27 columns. Existing experiment
+artifacts retain their original contracts. Older KPI formulas in this document
+describe engine diagnostics or historical analyses, not the current experiment CSV.
+
+\begin{longtable}{P{25mm}P{140mm}}
+\toprule Category & CSV outcome\\\midrule\endfirsthead
+\toprule Category & CSV outcome (continued)\\\midrule\endhead
+Productivity & \code{customer_lead_time_minutes}\\
+Productivity & \code{customer_search_time_minutes}\\
+Productivity & \code{customer_total_price_rp}\\
+Productivity & \code{customer_delivery_fee_rp}\\
+Productivity & \code{driver_idle_time_minutes}\\
+Productivity & \code{driver_travel_time_minutes}\\
+Productivity & \code{driver_merchant_wait_time_minutes}\\
+Productivity & \code{driver_total_revenue_rp}\\
+Productivity & \code{driver_fuel_cost_rp}\\
+Productivity & \code{driver_completion_rate_pct}\\
+Productivity & \code{driver_cancellation_rate_pct}\\
+Productivity & \code{restaurant_handover_time_minutes}\\
+Productivity & \code{restaurant_total_revenue_rp}\\
+Productivity & \code{store_handover_time_minutes}\\
+Productivity & \code{store_total_revenue_rp}\\
+Productivity & \code{platform_matching_time_minutes}\\
+Productivity & \code{platform_revenue_rp}\\
+Emissions & \code{total_emission_g_co2}\\
+\bottomrule\end{longtable}
+
+Time indicators are arithmetic means over observed events. Customer lead time
+is creation to completion; search and Platform matching time both measure creation
+to assignment, since the model has no separate matching stage. Product price and
+delivery fee are means over completed Orders; product price excludes tax and
+shipping. Driver idle time averages availability episodes ending in assignment,
+including the initial episode and excluding the unfinished final episode. Travel
+time counts travel-state activations per delivered Order (including a travel
+activation already at the destination). Merchant wait is the summed food and
+grocery unsatisfied pickup activations per delivered Order. Orders still in
+transit are excluded from these two trip means. Merchant handover is instantaneous:
+zero with observed handovers, otherwise unobserved. It is not the preparation wait.
+
+Revenue is the total settled revenue of each actor during the run. Completion and
+cancellation rates use all generated Orders as denominator, multiplied by 100;
+cancellations happen before assignment in this model, so these are fleet service
+outcomes rather than success rates conditional on a Driver assignment. Unfinished
+Orders explain any remaining percentage. Fuel cost is all actual fleet kilometers
+times \code{FUEL_COST_PER_KM_RP}. The default is a fuel-cost proxy using the existing travel-cost assumption: Rp200 per movement, or Rp400/km. This is not measured fuel consumption. It does not post additional costs to settlement or profit. Both Store outcomes are null in food-only runs because grocery service is not applicable. In food--grocery runs, Store revenue is numeric (zero with no transactions); handover time remains unobserved without a handover.
+
+The only emission outcome is \code{total_emission_g_co2}: all actual movements
+of all Drivers from the start to the end of the run times 30 grams CO$_2$ per
+movement (60 grams/km). This includes travel to the first pickup, between
+Merchants, to Customers, and movements on unfinished Orders at the horizon.
+It is a fleet total, not an average per Driver, Order or kilometer. Waiting and
+idling emissions are excluded. No idling factor or engine-on assumption is used.
+The result is always numeric: zero with no movements, positive with travel,
+and equal to the engine diagnostic \code{emission_units} in grams CO$_2$.
+Unobserved means and zero-denominator ratios are blank.
+Monetary values remain exact Decimal text. Full observation rules are in
+\path{note/experiment_kpi_groups.md}.
 
 \subsection{Historical F1--F6 Research Contrast and Experimental Unit}
 The historical controller \controller{} evaluated 729 integrated configurations against 27 food-only controls with $p_I=0$. The integrated reference cell had $p_I=0.5$, $Q=300$ daily food-containing orders, $M=12$ Drivers, preparation multipliers of 1, and uniform Store selection. Grocery exists only as a component of an integrated food order; there is no independent grocery-demand stream. The route remains Store $\rightarrow$ Restaurant $\rightarrow$ Customer. The standalone engine retains its separate default probability of 0.44.

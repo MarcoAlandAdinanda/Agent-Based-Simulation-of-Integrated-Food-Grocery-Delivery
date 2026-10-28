@@ -194,7 +194,7 @@ return outputs and configuration, with unresolved fields explicitly labelled
 | Cancellation wait | χ_o − b_o; sama dengan 60 untuk timeout normal |
 | Pickup waiting | W_o^F, W_o^G; hanya aktivasi PICKUP yang belum HANDED_OVER |
 | Travel distance | 0,5 N_d^move per Driver; 0,5 N_o^move per order |
-| Operating cost / emission | 200 N_d^move / 60 N_d^move, termasuk pekerjaan belum selesai |
+| Operating cost / emission | 200 N_d^move rupiah / 30 N_d^move gram CO2, termasuk pekerjaan belum selesai; emisi hanya dari perpindahan aktual |
 | Revenue | Jumlah record COMPLETED yang settled; RM dijumlahkan per merchant–order |
 | Profit Driver | Revenue completed order milik Driver − seluruh operating cost; UNRESOLVED jika revenue belum dapat dihitung |
 | Preparing cancelled units | Jumlah komponen dengan event PREPARATION_STOPPED per merchant; satu komponen = satu unit; READY tidak dihitung |

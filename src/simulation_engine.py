@@ -39,7 +39,7 @@ if __package__:
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
         TAX_RATE, DRIVER_PLATFORM_SHARE, DRIVER_DELIVERY_FEE_SHARE,
-        MERCHANT_PLATFORM_SHARE,
+        MERCHANT_PLATFORM_SHARE, FUEL_COST_PER_KM_RP,
     )
 else:
     from simulation_parameters import (
@@ -49,7 +49,7 @@ else:
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
         TAX_RATE, DRIVER_PLATFORM_SHARE, DRIVER_DELIVERY_FEE_SHARE,
-        MERCHANT_PLATFORM_SHARE,
+        MERCHANT_PLATFORM_SHARE, FUEL_COST_PER_KM_RP,
     )
 
 SPECIFICATION_PDF = ROOT / "source" / "Integrated_Food_Grocery_Delivery_Model_Documentation.pdf"
@@ -117,6 +117,7 @@ class SimulationConfig:
     pickup_order: str = "grocery_first"
     max_extra_service_ticks: int | None = None
     order_priority: str = "nearest"
+    fuel_cost_per_km_rp: Decimal | None = FUEL_COST_PER_KM_RP
 
     def __post_init__(self):
         if (isinstance(self.p_integration, bool)
@@ -148,6 +149,18 @@ class SimulationConfig:
                 raise ValueError(f"{name} must be a nonnegative integer or None.")
             if value is not None:
                 object.__setattr__(self, name, int(value))
+        for name in ("fuel_cost_per_km_rp",):
+            value = getattr(self, name)
+            if value is not None:
+                if isinstance(value, bool):
+                    raise ValueError(f"{name} must be nonnegative and finite or None.")
+                try:
+                    value = Decimal(str(value))
+                except Exception as exc:
+                    raise ValueError(f"{name} must be nonnegative and finite or None.") from exc
+                if not value.is_finite() or value < 0:
+                    raise ValueError(f"{name} must be nonnegative and finite or None.")
+                object.__setattr__(self, name, value)
         object.__setattr__(self, "p_integration", float(self.p_integration))
         object.__setattr__(self, "seed", int(self.seed))
         object.__setattr__(self, "demand_csv", Path(self.demand_csv).expanduser().resolve())
@@ -340,6 +353,7 @@ class Order:
     food_arrival_tick: int | None = None
     grocery_pickup_wait_ticks: int = 0
     food_pickup_wait_ticks: int = 0
+    travel_ticks: int = 0
     first_pickup_moves: int = 0
     store_to_restaurant_moves: int = 0
     restaurant_to_customer_moves: int = 0
@@ -481,6 +495,8 @@ class Driver(mesa.Agent):
         self.current_order_id: int | None = None
         self.movement_count = 0
         self.busy_ticks = 0
+        self.idle_since_tick = 0
+        self.assignment_waits: list[int] = []
         self.revenue = ZERO
 
     @property
@@ -549,6 +565,7 @@ class Driver(mesa.Agent):
         order.status = OrderStatus.ASSIGNED
         order.assigned_driver_id = self.unique_id
         order.assigned_tick = self.model.tick_counter
+        self.assignment_waits.append(self.model.tick_counter - self.idle_since_tick)
         self.current_order_id = order.order_id
         self.state = (DriverState.GROCERY_TRAVEL if order.grocery is not None
                       and self.model.config.pickup_order == "grocery_first" else DriverState.FOOD_TRAVEL)
@@ -592,6 +609,8 @@ class Driver(mesa.Agent):
             return
         self.busy_ticks += 1
         order = self.model.orders[self.current_order_id]
+        if initial_state in (DriverState.GROCERY_TRAVEL, DriverState.FOOD_TRAVEL, DriverState.DELIVER):
+            order.travel_ticks += 1
         if initial_state in (DriverState.GROCERY_TRAVEL, DriverState.FOOD_TRAVEL):
             self._move(order, initial_state)
             if self.pos == self.target_pos:
@@ -623,6 +642,7 @@ class Driver(mesa.Agent):
                 order.status = OrderStatus.DELIVERED
                 order.delivered_tick = self.model.tick_counter
                 self.state = DriverState.IDLE
+                self.idle_since_tick = self.model.tick_counter + 1
                 # The order retains assigned_driver_id for next-tick settlement.
                 self.current_order_id = None
 
@@ -1012,9 +1032,61 @@ class IntegratedDeliveryModel(mesa.Model):
             "revenue": merchant.revenue,
         }
 
+    def experiment_metrics(self) -> dict:
+        """Productivity and emissions; exact observation rules in the KPI catalog."""
+        orders = list(self.orders.values())
+        completed = [o for o in orders if o.status == OrderStatus.COMPLETED]
+        assigned = [o for o in orders if o.assigned_tick is not None]
+        delivered = [o for o in orders if o.delivered_tick is not None]
+        minutes_per_tick = 60 / TICKS_PER_HOUR
+        distance = sum(d.movement_count for d in self.drivers) * KM_PER_STEP
+
+        def minutes(values):
+            value = mean_observed(values)
+            return value * minutes_per_tick if value is not None else None
+
+        def completed_mean(values):
+            return sum(values, ZERO) / len(completed) if completed else None
+
+        metrics = {
+            "customer_lead_time_minutes": minutes(o.completed_tick - o.created_tick for o in completed),
+            "customer_search_time_minutes": minutes(o.assigned_tick - o.created_tick for o in assigned),
+            "customer_total_price_rp": completed_mean(
+                sum((Decimal(c.item_value) for c in o.components), ZERO) for o in completed),
+            "customer_delivery_fee_rp": completed_mean(o.delivery_fee for o in completed),
+            "driver_idle_time_minutes": minutes(wait for d in self.drivers for wait in d.assignment_waits),
+            "driver_travel_time_minutes": minutes(o.travel_ticks for o in delivered),
+            "driver_merchant_wait_time_minutes": minutes(
+                o.food_pickup_wait_ticks + o.grocery_pickup_wait_ticks for o in delivered),
+            "driver_total_revenue_rp": sum((d.revenue for d in self.drivers), ZERO),
+            "driver_fuel_cost_rp": (distance * self.config.fuel_cost_per_km_rp
+                                    if self.config.fuel_cost_per_km_rp is not None else None),
+            # Cancellation currently occurs before assignment; use all generated demand.
+            "driver_completion_rate_pct": 100 * len(completed) / len(orders) if orders else None,
+            "driver_cancellation_rate_pct": (100 * sum(o.status == OrderStatus.CANCELLED for o in orders)
+                                              / len(orders) if orders else None),
+            "platform_matching_time_minutes": minutes(o.assigned_tick - o.created_tick for o in assigned),
+            "platform_revenue_rp": sum((o.platform_revenue for o in orders if o.settled), ZERO),
+            "total_emission_g_co2": (
+                Decimal(sum(d.movement_count for d in self.drivers)) * Decimal(str(EMISSION_PER_STEP))),
+        }
+        for subject, kind, merchants in (("restaurant", "food", self.restaurants),
+                                         ("store", "grocery", self.stores)):
+            handed = [getattr(o, kind) for o in orders if getattr(o, kind) is not None
+                      and getattr(o, kind).handed_over_tick is not None]
+            # Handover is an instantaneous event; preparation/pickup waiting is separate.
+            metrics[f"{subject}_handover_time_minutes"] = 0.0 if handed else None
+            metrics[f"{subject}_total_revenue_rp"] = sum((m.revenue for m in merchants), ZERO)
+        if self.config.p_integration == 0:
+            # Grocery service is not applicable in a food-only run.
+            metrics["store_handover_time_minutes"] = None
+            metrics["store_total_revenue_rp"] = None
+        return metrics
+
     def summary(self) -> dict:
         return {
             **self._calculate_kpis(self.tick_counter - 1 if self.tick_counter else None, self.tick_counter),
+            **self.experiment_metrics(),
             "finished": self.finished,
             "run_status": "FINISHED" if self.finished else "PARTIAL",
             "horizon_ticks": HORIZON,
@@ -1058,7 +1130,8 @@ class IntegratedDeliveryModel(mesa.Model):
                        "store_selection": self.config.store_selection,
                        "pickup_order": self.config.pickup_order,
                        "max_extra_service_ticks": self.config.max_extra_service_ticks,
-                       "order_priority": self.config.order_priority},
+                       "order_priority": self.config.order_priority,
+                       "fuel_cost_per_km_rp": self.config.fuel_cost_per_km_rp},
             "experiment_scenario": ({"sha256": self.experiment_scenario.sha256,
                                      "seed": self.experiment_scenario.seed,
                                      "demand_sha256": self.experiment_scenario.demand_sha256}

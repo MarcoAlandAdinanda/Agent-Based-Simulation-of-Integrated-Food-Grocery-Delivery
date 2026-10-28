@@ -1,5 +1,7 @@
 # Dokumentasi Pseudocode ABM Food–Grocery Delivery
 
+Kontrak output eksperimen aktif: 17 indikator produktivitas (waktu, finansial, kualitas) dan 1 indikator total emisi. Definisi lengkap ada di [katalog KPI](../note/experiment_kpi_groups.md); pseudocode berikut menjelaskan mekanisme inti dan diagnostik engine.
+
 Versi konsolidasi: 5 September 2026. Bahasa penjelasan: Indonesia; pseudocode menggunakan nama prosedur dan state berbahasa Inggris.
 
 ## 1. Sumber dan status dokumen
@@ -96,7 +98,7 @@ Pembagian demand integer dengan largest remainder dan penyebaran sisa merata did
 | Merchant berbagi cell | Food integrated tidak diserahkan sebelum grocery dan tahap FOOD_PICKUP |
 | Order cancelled masih PREPARING/READY | Tidak diproses/diserahkan lagi. PREPARING menghasilkan event PREPARATION_STOPPED untuk KPI unit/nilai produk merchant terkait. READY restaurant dicatat sebagai food disposal; READY store sebagai grocery cancellation/return-to-inventory, keduanya tidak masuk KPI PREPARING |
 | Merchant menerima banyak order | Masing-masing punya p_mo, e_mo, q_mo, a_mo independen |
-| Driver diam | Tidak ada tambahan langkah, operating cost, atau emisi |
+| Driver diam | Tidak ada tambahan langkah, operating cost gerak, atau emisi |
 | Dua pickup/delivery berjarak nol | Transisi tetap terbatas satu cabang per tick; tidak ada langkah fiktif |
 | Record terminal diproses ulang | Tidak ada revenue atau event pembatalan ganda; KPI unit/nilai produk tidak bertambah |
 | Hari berakhir dengan pekerjaan tersisa | Record tetap diarsipkan; tidak dipaksa COMPLETED atau CANCELLED |

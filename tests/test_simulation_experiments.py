@@ -139,9 +139,9 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertEqual(len(rows), 4)
             metadata = {"replication", "seed", "scenario_id",
                         "service_configuration", "order_priority"}
-            self.assertEqual(len(policy.EXPERIMENT_METRICS), 25)
+            self.assertEqual(len(policy.EXPERIMENT_METRICS), 18)
             self.assertEqual(set(rows[0]), metadata | set(policy.EXPERIMENT_METRICS))
-            self.assertEqual(len(rows[0]), 30)
+            self.assertEqual(len(rows[0]), 23)
             self.assertEqual({row["scenario_id"] for row in rows},
                              {"P01", "P02", "P03", "P04"})
             scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
@@ -156,6 +156,12 @@ class SharedScenarioTests(unittest.TestCase):
                     scenario=scenario).run()
                 self.assertEqual(row["seed"], "42")
                 self.assertEqual(row["replication"], "1")
+                self.assertEqual(float(row["driver_fuel_cost_rp"]), float(summary["driver_operating_cost"]))
+                if row["service_configuration"] == "food_only":
+                    self.assertEqual(row["store_handover_time_minutes"], "")
+                    self.assertEqual(row["store_total_revenue_rp"], "")
+                self.assertEqual(float(row["total_emission_g_co2"]), float(summary["emission_units"]))
+                self.assertGreater(float(row["total_emission_g_co2"]), 0)
                 for metric, expected in policy._metric_values(summary, 2).items():
                     if expected is None:
                         self.assertEqual(row[metric], "")

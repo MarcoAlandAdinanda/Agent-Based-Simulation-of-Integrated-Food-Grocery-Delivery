@@ -799,7 +799,8 @@ class FullRunAndExportTests(unittest.TestCase):
                                                    "store_selection": "uniform",
                                                    "pickup_order": "grocery_first",
                                                    "max_extra_service_ticks": None,
-                                                   "order_priority": "nearest"})
+                                                   "order_priority": "nearest",
+                                                   "fuel_cost_per_km_rp": "4.0E+2"})
             self.assertEqual(len(metadata["demand_input"]["sha256"]), 64)
             self.assertEqual(metadata["policies"]["replications"], 1)
             with self.assertRaises(FileExistsError):

@@ -16,12 +16,12 @@ context sensitivity requires only the selected Order priority. Historical
 relabelled. Rebuild the PDF after this source change; editing the TeX source
 alone does not update the existing PDF.
 
-KPI documentation is organized by measured subject: Customer, Driver, Merchant,
-Platform, Environment and System. Research questions select outcomes across
-those subjects but are not used as KPI ownership categories. Experiment schema
-14 retains the same taxonomy in the manifest and long-form statistical tables,
-adds F1-F6 condition indexing, and uses arithmetic means rather than P90 for all
-order-level time metrics.
+Current experiment output uses productivity (17 time/finance/quality indicators)
+and emissions (one total_emission_g_co2 column for the entire fleet and run). DOE exports 23 columns;
+sensitivity exports 27. See `note/experiment_kpi_groups.md` for definitions,
+instantaneous handover, shared search/matching time and the fuel-cost
+proxy Rp200 per movement (Rp400/km). Store outcomes are null in food-only runs. Total emission counts all actual fleet movements, including unfinished
+trips, times 30 grams CO2. Waiting and idling emissions are excluded. Historical sections keep their original metric definitions.
 
 The PDF is compiled from the complete English LaTeX source with Tectonic 0.17.0, retaining the article layout, Latin Modern typography, mathematical notation, tables and native TikZ diagrams. The previous edition is preserved as `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_f1_f6_20261013.pdf`; the earlier fallback remains at `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_factorial_20260918.pdf`.
 

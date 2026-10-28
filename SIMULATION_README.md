@@ -83,9 +83,18 @@ python -B src/simulation_experiments.py --mode sensitivity --replications 30 `
   --order-priority nearest
 ```
 
+The terminal shows a `tqdm` progress bar for both DOE and sensitivity: completed
+runs / total runs, elapsed time, estimated remaining time, speed, current
+replication, seed and scenario. It advances after each completed simulation run.
+For 100 DOE replications, the total is 400 runs. Progress goes to stderr and the
+output path is printed on completion. Install dependencies with
+`python -m pip install -r requirements-simulation.txt` if needed.
+
 Each experiment writes only `simulation_results.csv` under a new output directory.
-Each row contains the replication, seed, condition, policy/context settings and
-per-run KPIs. DOE IDs are `P01`=food-only/nearest,
+Each row contains replication, seed, scenario_id, service_configuration, order_priority
+and 18 KPIs in two categories: productivity (17) and emissions (1).
+DOE has 23 columns; sensitivity adds four context columns (27 total).
+The definitions and missing-parameter rules are in [the KPI catalog](note/experiment_kpi_groups.md). DOE IDs are `P01`=food-only/nearest,
 `P02`=food-only/oldest, `P03`=food-grocery/nearest, and
 `P04`=food-grocery/oldest. Sensitivity uses `P_SELECTED` and `P_BASELINE` for
 the manually selected priority. Statistical analysis is performed separately
@@ -175,18 +184,11 @@ jika isi CSV telah berubah, agar hasil pengulangan tetap dapat direproduksi.
 
 ## Hasil dan arti metrik
 
-KPI dikategorikan berdasarkan subjek yang diukur, bukan berdasarkan research
-question: `customer`, `driver`, `merchant`, `platform`, `environment`, dan
-`system`. Research question memilih KPI lintas-subjek untuk suatu analisis,
-tetapi tidak mengubah kepemilikan KPI. Contohnya, completion dan cancellation
-adalah KPI Customer; produktivitas, utilisasi, pickup wait, revenue dan profit
-adalah KPI Driver; revenue serta pembatalan persiapan adalah KPI Merchant;
-revenue residual adalah KPI Platform; emisi adalah KPI Environment; dan
-perubahan total output layanan adalah KPI System. Pickup wait dimiliki Driver
-karena observasinya menghitung aktivasi Driver yang menunggu handover.
-
-Controller eksperimen hanya mengekspor `simulation_results.csv`; pengelompokan KPI
-dan pengujian statistik dilakukan terpisah dari proses simulasi.
+CSV eksperimen memakai dua kategori: **produktivitas** (waktu, finansial dan
+kualitas Customer, Driver, Restaurant, Store, Platform) serta **emisi**.
+Daftar 18 kolom KPI dan definisi penyebut ada di
+[note/experiment_kpi_groups.md](note/experiment_kpi_groups.md).
+Engine juga menyimpan KPI diagnostik untuk visualizer dan ekspor standalone berikut.
 
 Setiap run menghasilkan direktori baru di `output/simulations`. `--output-dir`
 dapat menunjuk direktori baru atau kosong; keluaran yang sudah ada tidak ditimpa.
@@ -208,39 +210,20 @@ Satu hari menghasilkan 1440 record KPI, dengan label tick 0 sampai 1439, serta
 dari grid, tetapi riwayat order dan komponen tetap tersimpan. Merchant permanen
 tidak dihapus setelah pickup.
 
-Produktivitas utama adalah `completed_service_units / (num_drivers *
-elapsed_ticks / 60)`. Satu order food-only `COMPLETED` menghasilkan satu unit
-food; satu order integrated `COMPLETED` menghasilkan satu unit food dan satu
-unit grocery. Komponen `HANDED_OVER` belum dihitung selesai. KPI pendukung
-`service_units_per_busy_driver_hour` dan `service_units_per_km` memakai definisi
-unit layanan yang sama.
+Kontrak CSV eksperimen aktif adalah 17 KPI produktivitas dan 1 KPI emisi,
+bukan throughput/profit/intensitas stakeholder pada kontrak terdahulu.
+Handover berlangsung seketika (0 menit jika ada observasi); matching time
+Platform sama dengan search time Customer. Completion/cancellation pada baris
+Driver memakai seluruh order dibuat sebagai penyebut karena pembatalan terjadi
+sebelum assignment. Detail rata-rata dan total mengikuti katalog KPI.
 
-KPI emisi utama adalah `emission_intensity_per_service_unit`, yaitu total unit
-emisi dibagi `completed_service_units`. Total emisi tetap tersedia sebagai
-`emission_units`. Untuk setiap paired comparison, controller menghitung tambahan
-emisi per completed grocery, tambahan emisi per tambahan output layanan bersih,
-persentase perubahan output dan emisi, serta emission-output elasticity. Rasio
-per tambahan output hanya diisi ketika output bersih meningkat. Seluruh angka
-menggunakan gram CO2 berdasarkan asumsi skenario motor rendah karbon dengan
-faktor emisi 60 g CO2/km; nilai ini bukan hasil pengukuran kendaraan penelitian.
+Satu kolom `total_emission_g_co2` menjumlahkan seluruh perpindahan aktual Driver
+sepanjang run x 30 gram CO2/perpindahan (60 g CO2/km), termasuk perjalanan pesanan
+yang belum selesai. Emisi saat idle atau menunggu merchant tidak dihitung.
+Nilai total numerik, nol bila tidak ada perjalanan; tidak bergantung pada biaya BBM.
+`FUEL_COST_PER_KM_RP` memakai proxy Rp400/km dari asumsi biaya perjalanan Rp200/perpindahan. Seluruh indikator Store kosong pada food-only; pada food-grocery, revenue Store nol bila belum ada transaksi.
 
-Service level memakai dua dimensi. Food service protection mencakup seluruh
-permintaan food dan menggunakan food completion rate serta mean completion time
-sebagai KPI utama. Integrated customer experience menggunakan integrated
-completion rate serta mean integrated completion time. Cancellation, unfinished,
-mean pickup wait, dan mean food post-pickup delivery menjadi KPI pendukung. Controller
-merangkum pengalaman integrated lintas replikasi dalam
-`service_level_statistics.csv`. On-time completion rate tidak digunakan karena
-tidak ada target waktu empiris atau SLA yang ditetapkan.
-
-Pada keluaran eksperimen, seluruh KPI food memakai nama kanonis berawalan
-`food_`: `food_completion_rate`, `food_cancellation_rate`,
-`food_unfinished_rate`, `mean_food_completion_ticks`,
-`mean_food_pickup_wait_ticks`, dan `mean_food_post_pickup_delivery_ticks`.
-Nama generik lama `completion_rate`,
-`cancellation_rate`, `active_rate`, dan `mean_completion_ticks` tidak lagi
-ditulis ke tabel eksperimen. Perubahan ini menghilangkan alias yang sebelumnya
-bernilai sama hanya karena semua order dalam model mengandung food.
+Definisi diagnostik standalone berikut tetap berlaku:
 
 - Assignment waiting: `assigned - created`.
 - Delivery service: `delivered - created`.

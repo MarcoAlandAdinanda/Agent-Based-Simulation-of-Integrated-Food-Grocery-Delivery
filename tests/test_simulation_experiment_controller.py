@@ -39,6 +39,10 @@ def args_for(mode: str, output_dir: Path, **overrides):
 class PolicyControllerTests(unittest.TestCase):
     def setUp(self):
         FakeModel.configs = []
+        self.progress_patch = patch.object(policy, "tqdm")
+        self.progress_factory = self.progress_patch.start()
+        self.addCleanup(self.progress_patch.stop)
+        self.progress = self.progress_factory.return_value.__enter__.return_value
         self.patches = [
             patch.object(policy, "IntegratedDeliveryModel", FakeModel),
             patch.object(policy, "build_experiment_scenario", return_value=object()),
@@ -62,6 +66,10 @@ class PolicyControllerTests(unittest.TestCase):
 
             self.assertEqual(len(policy._conditions("doe")), 4)
             self.assertEqual(len(runs), 8)
+            self.assertEqual(self.progress_factory.call_args.kwargs["total"], 8)
+            self.assertEqual(self.progress.update.call_count, 8)
+            self.assertTrue(all(call.args == (1,) for call in self.progress.update.call_args_list))
+            self.progress_factory.return_value.__exit__.assert_called_once()
             self.assertTrue({"condition", "mode", "policy_id"}.isdisjoint(runs[0]))
             self.assertIn("scenario_id", runs[0])
             self.assertEqual(list(runs[0]), ["replication", "seed", "scenario_id",
@@ -106,6 +114,8 @@ class PolicyControllerTests(unittest.TestCase):
             with (output_dir / "simulation_results.csv").open(newline="", encoding="utf-8") as handle:
                 runs = list(csv.DictReader(handle))
             self.assertEqual(len(runs), 32)
+            self.assertEqual(self.progress_factory.call_args.kwargs["total"], 32)
+            self.assertEqual(self.progress.update.call_count, 32)
             self.assertEqual(list(runs[0]), ["replication", "seed", "scenario_id",
                                            "p_integration", "daily_customers",
                                            "food_preparation_multiplier", "grocery_preparation_multiplier",

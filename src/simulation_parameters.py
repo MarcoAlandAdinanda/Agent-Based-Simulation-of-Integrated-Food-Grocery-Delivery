@@ -47,6 +47,9 @@ COST_PER_STEP = Decimal("200")
 # Scenario assumption for a low-carbon motorcycle: 60 g CO2/km. Because one
 # grid movement represents 0.5 km, each actual movement emits 30 g CO2.
 EMISSION_PER_STEP = 30
+# Fuel-cost proxy uses the existing travel-cost assumption: Rp200 per 0.5 km.
+# This is a modeling assumption, not measured fuel consumption or a fuel tariff.
+FUEL_COST_PER_KM_RP: Decimal = COST_PER_STEP / KM_PER_STEP
 # Generic Indonesian Zone I delivery-tariff proxy. KP 667/2022 publishes a
 # Rp8,000--10,000 minimum and Rp2,000--2,500/km range for app-based motorcycle
 # services; the model uses each midpoint rather than claiming a platform tariff.
