@@ -69,7 +69,7 @@ DRIVER_DELIVERY_FEE_SHARE = Decimal("1") - DRIVER_PLATFORM_SHARE
 # proceeds (item value plus modeled tax). It is not an official Grab tariff.
 MERCHANT_PLATFORM_SHARE = Decimal("0.1781025272727272727272727273")
 
-# Main 2 x 2 DOE: service configuration x order priority.
+# Unified experiment defaults; order priority is fixed by the controller.
 DEFAULT_REPLICATIONS = 30
 POLICY_ORDER_PRIORITY_LEVELS = ("nearest", "oldest")
 POLICY_FIXED_STORE_SELECTION = "nearest_restaurant"

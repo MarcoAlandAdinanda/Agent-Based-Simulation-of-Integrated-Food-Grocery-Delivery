@@ -1,7 +1,8 @@
-"""Main 2 x 2 service-configuration DOE, with separate context sensitivity.
+"""Unified factorial experiment with paired food-only controls.
 
-Run DOE: python -B src/simulation_experiments.py --replications 30
-Only simulation_results.csv is exported.
+Run: python -B src/simulation_experiments.py --replications 30
+Exports two wide result tables and one paired table for each of 18 metrics.
+Statistical analysis is intentionally outside the simulation controller.
 """
 from __future__ import annotations
 
@@ -9,39 +10,42 @@ import argparse
 import csv
 import itertools
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from tqdm import tqdm
 
 if __package__:
-    from .simulation_engine import (DEFAULT_DEMAND_CSV, NUM_DRIVERS, NUM_STORES,
-                                    IntegratedDeliveryModel, SimulationConfig,
-                                    build_experiment_scenario)
+    from .simulation_engine import (DEFAULT_DEMAND_CSV, IntegratedDeliveryModel,
+                                    SimulationConfig, build_experiment_scenario)
     from .simulation_parameters import (DEFAULT_REPLICATIONS, DEFAULT_SEED,
-        POLICY_ORDER_PRIORITY_LEVELS, POLICY_FIXED_STORE_SELECTION,
-        POLICY_FIXED_PICKUP_ORDER, POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS)
+        POLICY_FIXED_STORE_SELECTION, POLICY_FIXED_PICKUP_ORDER,
+        POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS)
 else:
-    from simulation_engine import (DEFAULT_DEMAND_CSV, NUM_DRIVERS, NUM_STORES,
-                                   IntegratedDeliveryModel, SimulationConfig,
-                                   build_experiment_scenario)
+    from simulation_engine import (DEFAULT_DEMAND_CSV, IntegratedDeliveryModel,
+                                   SimulationConfig, build_experiment_scenario)
     from simulation_parameters import (DEFAULT_REPLICATIONS, DEFAULT_SEED,
-        POLICY_ORDER_PRIORITY_LEVELS, POLICY_FIXED_STORE_SELECTION,
-        POLICY_FIXED_PICKUP_ORDER, POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS)
+        POLICY_FIXED_STORE_SELECTION, POLICY_FIXED_PICKUP_ORDER,
+        POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS)
 
-SERVICE_CONFIGURATION_LEVELS = ("food_only", "food_grocery")
+
+FIXED_ORDER_PRIORITY = "nearest"
 FIXED_POLICY = {
+    "order_priority": FIXED_ORDER_PRIORITY,
     "store_selection": POLICY_FIXED_STORE_SELECTION,
     "pickup_order": POLICY_FIXED_PICKUP_ORDER,
     "max_extra_service_ticks": POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS,
 }
 CONTEXT = {
-    "p_integration": (0.22, 0.44, 0.66),
-    "daily_customers": (150, 300, 450),
-    "food_preparation_multiplier": (0.75, 1.0, 1.25),
-    "grocery_preparation_multiplier": (0.75, 1.0, 1.25),
+    "daily_customers": (225, 300, 375),
+    "num_drivers": (9, 12, 15),
+    "num_restaurants": (38, 50, 62),
+    "num_stores": (11, 15, 19),
 }
-REF = {"p_integration": 0.44, "daily_customers": 300,
-       "food_preparation_multiplier": 1.0, "grocery_preparation_multiplier": 1.0}
+FACTOR_NAMES = tuple(CONTEXT)
+BASELINE_FACTOR_NAMES = FACTOR_NAMES[:-1]
+REF = {"p_integration": 0.44, "daily_customers": 300, "num_drivers": 12,
+       "num_restaurants": 50, "num_stores": 15}
 
 
 PRODUCTIVITY_METRICS = (
@@ -57,114 +61,166 @@ PRODUCTIVITY_METRICS = (
 EMISSION_METRICS = ("total_emission_g_co2",)
 EXPERIMENT_METRICS = PRODUCTIVITY_METRICS + EMISSION_METRICS
 
+RESULT_COLUMNS = ("scenario_id", *FACTOR_NAMES, *EXPERIMENT_METRICS)
+PAIRED_COLUMNS = (
+    "scenario_id", *FACTOR_NAMES, "food_only", "integration", "difference",
+)
 
-def _metric_values(summary: dict, num_drivers: int) -> dict:
+
+def _metric_values(summary: dict, _num_drivers: int | None = None) -> dict:
     """Export the productivity/emission table; retain unrounded Decimal values."""
     if summary["generated_orders"] <= 0:
         raise ValueError("A complete experiment run must generate orders.")
     return {metric: summary[metric] for metric in EXPERIMENT_METRICS}
 
 
-def _write(path: Path, rows: list[dict]):
-    with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-        writer.writeheader(); writer.writerows(rows)
+def _write(path: Path, rows: list[dict], columns: tuple[str, ...]):
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
 
-def _conditions(mode: str):
-    if mode == "doe":
-        rows = []
-        for service_configuration, order_priority in itertools.product(
-                SERVICE_CONFIGURATION_LEVELS, POLICY_ORDER_PRIORITY_LEVELS):
-            context = dict(REF)
-            context["p_integration"] = (0.0 if service_configuration == "food_only"
-                                        else REF["p_integration"])
-            policy = {**FIXED_POLICY, "order_priority": order_priority}
-            rows.append((service_configuration, context, policy))
-        return rows
-    rows = [("reference", dict(REF), {})]
-    for factor, levels in CONTEXT.items():
-        for value in levels:
-            if value == REF[factor]: continue
-            context = dict(REF); context[factor] = value
-            rows.append((factor, context, {}))
-    return rows
+
+def _factorial_conditions() -> list[dict]:
+    """Return 81 integration scenarios linked to 27 unique food-only controls."""
+    baseline_ids: dict[tuple[int, ...], str] = {}
+    conditions = []
+    level_product = itertools.product(*(CONTEXT[factor] for factor in FACTOR_NAMES))
+    for scenario_number, values in enumerate(level_product, 1):
+        context = dict(zip(FACTOR_NAMES, values))
+        baseline_key = tuple(context[factor] for factor in BASELINE_FACTOR_NAMES)
+        baseline_id = baseline_ids.setdefault(
+            baseline_key, f"B{len(baseline_ids) + 1:03d}")
+        conditions.append({
+            "condition_id": f"S{scenario_number:03d}",
+            "baseline_id": baseline_id,
+            **context,
+        })
+    return conditions
+
+
+def _food_only_conditions(conditions: list[dict]) -> list[dict]:
+    """Deduplicate food-only controls because Store count is not applicable."""
+    baselines = {}
+    for condition in conditions:
+        baselines.setdefault(condition["baseline_id"], {
+            "baseline_id": condition["baseline_id"],
+            **{factor: condition[factor] for factor in BASELINE_FACTOR_NAMES},
+            "num_stores": REF["num_stores"],
+        })
+    return list(baselines.values())
+
+
+def _difference(integration, food_only):
+    if integration is None or food_only is None:
+        return None
+    try:
+        return Decimal(str(integration)) - Decimal(str(food_only))
+    except (InvalidOperation, TypeError, ValueError):
+        return float(integration) - float(food_only)
+
+
+def _scenario_id(replication: int, condition_id: str) -> str:
+    return f"R{replication:02d}_{condition_id}"
+
+
+def _build_output_rows(conditions: list[dict], replications: int,
+                       integrated: dict, food_only: dict):
+    """Expand 27 controls to the 81-row presentation grid and build paired tables."""
+    integrated_rows = []
+    food_only_rows = []
+    paired_rows = {metric: [] for metric in EXPERIMENT_METRICS}
+    for replication in range(1, replications + 1):
+        for condition in conditions:
+            scenario_id = _scenario_id(replication, condition["condition_id"])
+            context = {factor: condition[factor] for factor in FACTOR_NAMES}
+            integrated_metrics = integrated[(replication, condition["condition_id"])]
+            food_only_metrics = food_only[(replication, condition["baseline_id"])]
+            integrated_rows.append({
+                "scenario_id": scenario_id, **context, **integrated_metrics,
+            })
+            food_only_rows.append({
+                "scenario_id": scenario_id, **context, **food_only_metrics,
+            })
+            for metric in EXPERIMENT_METRICS:
+                paired_rows[metric].append({
+                    "scenario_id": scenario_id,
+                    **context,
+                    "food_only": food_only_metrics[metric],
+                    "integration": integrated_metrics[metric],
+                    "difference": _difference(
+                        integrated_metrics[metric], food_only_metrics[metric]),
+                })
+    return food_only_rows, integrated_rows, paired_rows
+
 
 def run(args):
-    if args.replications < 1: raise ValueError("At least one replication is required.")
-    if args.seed_start < 0: raise ValueError("seed_start must be a nonnegative integer.")
-    if args.mode == "sensitivity":
-        if args.order_priority is None:
-            raise ValueError("Sensitivity requires an explicitly selected DOE policy: --order-priority.")
-        if args.order_priority not in POLICY_ORDER_PRIORITY_LEVELS:
-            raise ValueError("Sensitivity order priority must be selected from the DOE levels.")
-    policy = {**FIXED_POLICY, "order_priority": args.order_priority}
-    if args.mode == "doe":
-        cases = [(f"scenario_{i:02d}", service, ctx, pol)
-                 for i, (service, ctx, pol) in enumerate(_conditions("doe"), 1)]
-        scenario_ids = {name: f"P{i:02d}" for i, (name, _, _, _) in enumerate(cases, 1)}
-    else:
-        cases = [(f"context_{i:02d}_{factor}", "food_grocery", ctx, policy)
-                 for i, (factor, ctx, _) in enumerate(_conditions("sensitivity"), 1)]
-        scenario_ids = {name:"P_SELECTED" for name, _, _, _ in cases}
-    specs = [(name, service, ctx, pol, ctx["p_integration"])
-             for name, service, ctx, pol in cases]
-    if args.mode == "sensitivity":
-        # Each distinct non-probability context receives a same-policy food-only pair.
-        baselines = {}
-        for _, _, ctx, pol in cases:
-            bkey = tuple((k, ctx[k]) for k in
-                         ("daily_customers", "food_preparation_multiplier",
-                          "grocery_preparation_multiplier"))
-            baselines.setdefault(
-                bkey,
-                (f"baseline_{len(baselines)+1:02d}", "food_only",
-                 {**ctx, "p_integration": 0.0}, pol),
+    if args.replications < 1:
+        raise ValueError("At least one replication is required.")
+    if args.seed_start < 0:
+        raise ValueError("seed_start must be a nonnegative integer.")
+
+    conditions = _factorial_conditions()
+    baselines = _food_only_conditions(conditions)
+    total_runs = args.replications * (len(conditions) + len(baselines))
+    output = (Path(args.output_dir) if args.output_dir else
+              Path("output/experiments") /
+              f"factorial_experiment_{datetime.now(timezone.utc):%Y%m%dT%H%M%S}")
+    output.mkdir(parents=True, exist_ok=False)
+
+    integrated_results = {}
+    food_only_results = {}
+    with tqdm(total=total_runs, desc="EXPERIMENT", unit="run", dynamic_ncols=True) as progress:
+        for replication in range(1, args.replications + 1):
+            seed = args.seed_start + replication - 1
+            scenario = build_experiment_scenario(
+                seed, args.demand_csv,
+                max(CONTEXT["daily_customers"]), max(CONTEXT["num_drivers"]),
+                max(CONTEXT["num_restaurants"]), max(CONTEXT["num_stores"]),
             )
-        for bname, service, bctx, bpol in baselines.values():
-            specs.append((bname, service, bctx, bpol, 0.0))
-    out = Path(args.output_dir) if args.output_dir else Path("output/experiments") / f"policy_{args.mode}_{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
-    out.mkdir(parents=True, exist_ok=False)
-    raw = []
-    with tqdm(total=args.replications * len(specs), desc=args.mode.upper(),
-              unit="run", dynamic_ncols=True) as progress:
-        for rep in range(args.replications):
-            seed = args.seed_start + rep
-            max_demand = max(ctx["daily_customers"] for _, _, ctx, _ in cases)
-            scenario = build_experiment_scenario(seed, args.demand_csv, max_demand, NUM_DRIVERS, NUM_STORES)
-            for name, service, ctx, pol, p in specs:
-                progress.set_postfix(rep=f"{rep + 1}/{args.replications}", seed=seed,
-                                     scenario=scenario_ids[name] if args.mode == "doe" else name,
-                                     refresh=True)
-                config = SimulationConfig(p, seed=seed, demand_csv=args.demand_csv,
-                    daily_customers=ctx["daily_customers"], num_drivers=NUM_DRIVERS, num_stores=NUM_STORES,
-                    food_preparation_multiplier=ctx["food_preparation_multiplier"],
-                    grocery_preparation_multiplier=ctx["grocery_preparation_multiplier"],
-                    store_selection=pol["store_selection"], pickup_order=pol["pickup_order"],
-                    max_extra_service_ticks=pol["max_extra_service_ticks"],
-                    order_priority=pol["order_priority"])
+            for condition in conditions:
+                progress.set_postfix(rep=f"{replication}/{args.replications}", seed=seed,
+                                     scenario=condition["condition_id"], refresh=True)
+                config = SimulationConfig(
+                    REF["p_integration"], seed=seed, demand_csv=args.demand_csv,
+                    **{factor: condition[factor] for factor in FACTOR_NAMES}, **FIXED_POLICY,
+                )
                 summary = IntegratedDeliveryModel(config, scenario=scenario).run()
-                row = {"replication": rep+1, "seed": seed,
-                       "scenario_id": (scenario_ids[name] if args.mode == "doe" else
-                                       ("P_BASELINE" if service == "food_only" else "P_SELECTED")),
-                       **(ctx if args.mode == "sensitivity" else {}),
-                       "service_configuration": service,
-                       "order_priority": pol["order_priority"],
-                       **_metric_values(summary, NUM_DRIVERS)}
-                raw.append(row)
+                integrated_results[(replication, condition["condition_id"])] = (
+                    _metric_values(summary, condition["num_drivers"]))
                 progress.update(1)
-    _write(out / "simulation_results.csv", raw)
-    return out
+            for baseline in baselines:
+                progress.set_postfix(rep=f"{replication}/{args.replications}", seed=seed,
+                                     scenario=baseline["baseline_id"], refresh=True)
+                config = SimulationConfig(
+                    0.0, seed=seed, demand_csv=args.demand_csv,
+                    **{factor: baseline[factor] for factor in FACTOR_NAMES}, **FIXED_POLICY,
+                )
+                summary = IntegratedDeliveryModel(config, scenario=scenario).run()
+                food_only_results[(replication, baseline["baseline_id"])] = (
+                    _metric_values(summary, baseline["num_drivers"]))
+                progress.update(1)
+
+    food_only_rows, integrated_rows, paired_rows = _build_output_rows(
+        conditions, args.replications, integrated_results, food_only_results)
+    _write(output / "food-only_results.csv", food_only_rows, RESULT_COLUMNS)
+    _write(output / "integration_results.csv", integrated_rows, RESULT_COLUMNS)
+    for metric in EXPERIMENT_METRICS:
+        _write(output / f"paired_results_{metric}.csv",
+               paired_rows[metric], PAIRED_COLUMNS)
+    return output
+
 
 def main(argv: list[str] | None = None):
-    p = argparse.ArgumentParser(description="Run the 2 x 2 service DOE and export simulation_results.csv.")
-    p.add_argument("--mode", choices=("doe", "sensitivity"), default="doe",
-                   help="Default: doe. Run sensitivity separately after selecting an order priority.")
-    p.add_argument("--replications", type=int, default=DEFAULT_REPLICATIONS)
-    p.add_argument("--seed-start", type=int, default=DEFAULT_SEED)
-    p.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
-    p.add_argument("--output-dir", type=Path)
-    p.add_argument("--order-priority", choices=POLICY_ORDER_PRIORITY_LEVELS)
-    args = p.parse_args(argv)
+    parser = argparse.ArgumentParser(
+        description="Run the unified four-factor experiment with paired food-only controls.")
+    parser.add_argument("--replications", type=int, default=DEFAULT_REPLICATIONS)
+    parser.add_argument("--seed-start", type=int, default=DEFAULT_SEED)
+    parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
+    parser.add_argument("--output-dir", type=Path)
+    args = parser.parse_args(argv)
     print(run(args))
 
-if __name__ == "__main__": main()
+
+if __name__ == "__main__":
+    main()

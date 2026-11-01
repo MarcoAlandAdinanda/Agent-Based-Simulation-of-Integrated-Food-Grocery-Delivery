@@ -2,23 +2,24 @@
 
 The editable source is `Integrated_Food_Grocery_Delivery_Model_Documentation.tex` in this directory. It contains the complete document, native TikZ diagrams, historical review findings, 39-test evidence index, and 28-row traceability matrix. No extracted PDF images or generated include files are required to build it.
 
-The current-code edition documents the main paired 2 x 2 experiment. Its factors
-are service configuration (`food_only`, `food_grocery`) and Order priority
-(`nearest`, `oldest`). The 13 and 17 September validation notes and the older
-F1-F6 full-factorial design are explicitly historical.
+The current-code edition documents one paired four-factor experiment over daily
+Customers, Drivers, Restaurants and Stores, each at three levels. The 13 and 17
+September validation notes and the older F1-F6 full-factorial design are
+explicitly historical.
 
-The controller is `src/simulation_experiments.py`. It runs four cells per
-replication: food-only/nearest, food-only/oldest, food-grocery/nearest and
-food-grocery/oldest. Store selection is fixed at `nearest_restaurant`, pickup is
-fixed grocery-first, and the added-travel limit is disabled. Separate OFAT
-context sensitivity requires only the selected Order priority. Historical
-54-cell and F1-F6 results retain their original definitions and are not
-relabelled. Rebuild the PDF after this source change; editing the TeX source
-alone does not update the existing PDF.
+The controller is `src/simulation_experiments.py`. It runs 81 food-grocery
+scenarios and 27 unique food-only controls per replication. Order priority is
+fixed at `nearest`, Store selection at `nearest_restaurant`, pickup at
+grocery-first, and the added-travel limit is disabled. Historical 54-cell and
+F1-F6 results retain their original definitions and are not relabelled. Rebuild
+the PDF after this source change; editing the TeX source alone does not update
+the existing PDF.
 
 Current experiment output uses productivity (17 time/finance/quality indicators)
-and emissions (one total_emission_g_co2 column for the entire fleet and run). DOE exports 23 columns;
-sensitivity exports 27. See `note/experiment_kpi_groups.md` for definitions,
+and emissions (one total_emission_g_co2 column for the entire fleet and run).
+It writes `food-only_results.csv`, `integration_results.csv`, and 18
+`paired_results_{metric}.csv` files. Statistical analysis is outside the
+simulation controller. See `note/experiment_kpi_groups.md` for definitions,
 instantaneous handover, shared search/matching time and the fuel-cost
 proxy Rp200 per movement (Rp400/km). Store outcomes are null in food-only runs. Total emission counts all actual fleet movements, including unfinished
 trips, times 30 grams CO2. Waiting and idling emissions are excluded. Historical sections keep their original metric definitions.

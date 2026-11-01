@@ -1,4 +1,4 @@
-"""Checks for the service-configuration DOE and context-sensitivity controller."""
+"""Checks for the unified factorial experiment controller."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from src import simulation_experiments as policy
+from src import simulation_experiments as experiment
 
 
 class FakeModel:
@@ -17,120 +17,115 @@ class FakeModel:
 
     def __init__(self, config, scenario=None):
         self.config = config
+        self.scenario = scenario
         self.__class__.configs.append(config)
 
     def run(self):
-        return {"metric": self.config.p_integration}
+        base = (self.config.daily_customers + self.config.num_drivers
+                + self.config.num_restaurants + self.config.seed)
+        integrated = 100 if self.config.p_integration else 0
+        values = {metric: base + integrated for metric in experiment.EXPERIMENT_METRICS}
+        if not self.config.p_integration:
+            values["store_handover_time_minutes"] = None
+            values["store_total_revenue_rp"] = None
+        return {"generated_orders": 1, **values}
 
 
-def args_for(mode: str, output_dir: Path, **overrides):
+def args_for(output_dir: Path, **overrides):
     values = {
-        "mode": mode,
         "replications": 2,
         "seed_start": 10,
-        "demand_csv": policy.DEFAULT_DEMAND_CSV,
+        "demand_csv": experiment.DEFAULT_DEMAND_CSV,
         "output_dir": output_dir,
-        "order_priority": None,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
 
 
-class PolicyControllerTests(unittest.TestCase):
+class ExperimentControllerTests(unittest.TestCase):
     def setUp(self):
         FakeModel.configs = []
-        self.progress_patch = patch.object(policy, "tqdm")
+        self.progress_patch = patch.object(experiment, "tqdm")
         self.progress_factory = self.progress_patch.start()
         self.addCleanup(self.progress_patch.stop)
         self.progress = self.progress_factory.return_value.__enter__.return_value
         self.patches = [
-            patch.object(policy, "IntegratedDeliveryModel", FakeModel),
-            patch.object(policy, "build_experiment_scenario", return_value=object()),
-            patch.object(policy, "_metric_values", side_effect=lambda summary, _: summary),
+            patch.object(experiment, "IntegratedDeliveryModel", FakeModel),
+            patch.object(experiment, "build_experiment_scenario", return_value=object()),
         ]
         for mocked in self.patches:
             mocked.start()
             self.addCleanup(mocked.stop)
 
-    def test_doe_crosses_service_configuration_and_order_priority(self):
+    def test_factorial_conditions_have_81_scenarios_and_27_baselines(self):
+        conditions = experiment._factorial_conditions()
+        baselines = experiment._food_only_conditions(conditions)
+
+        self.assertEqual(len(conditions), 81)
+        self.assertEqual(len(baselines), 27)
+        self.assertEqual(len({row["condition_id"] for row in conditions}), 81)
+        self.assertEqual(len({row["baseline_id"] for row in conditions}), 27)
+        self.assertEqual({row["num_stores"] for row in conditions}, {11, 15, 19})
+        for baseline_id in {row["baseline_id"] for row in conditions}:
+            self.assertEqual(sum(row["baseline_id"] == baseline_id for row in conditions), 3)
+
+    def test_unified_run_exports_two_wide_and_18_paired_tables(self):
         with TemporaryDirectory() as temporary:
-            output_dir = Path(temporary) / "doe"
-            policy.main(["--replications", "2", "--seed-start", "10",
-                         "--output-dir", str(output_dir)])
+            output_dir = Path(temporary) / "experiment"
+            experiment.run(args_for(output_dir))
 
-            with (output_dir / "simulation_results.csv").open(newline="", encoding="utf-8") as handle:
-                runs = list(csv.DictReader(handle))
-            self.assertEqual([p.name for p in output_dir.iterdir()], ["simulation_results.csv"])
-            food_only = [config for config in FakeModel.configs if config.p_integration == 0]
-            food_grocery = [config for config in FakeModel.configs if config.p_integration > 0]
+            expected_files = {"food-only_results.csv", "integration_results.csv"}
+            expected_files.update(
+                f"paired_results_{metric}.csv" for metric in experiment.EXPERIMENT_METRICS)
+            self.assertEqual({path.name for path in output_dir.iterdir()}, expected_files)
+            self.assertEqual(len(expected_files), 20)
 
-            self.assertEqual(len(policy._conditions("doe")), 4)
-            self.assertEqual(len(runs), 8)
-            self.assertEqual(self.progress_factory.call_args.kwargs["total"], 8)
-            self.assertEqual(self.progress.update.call_count, 8)
-            self.assertTrue(all(call.args == (1,) for call in self.progress.update.call_args_list))
-            self.progress_factory.return_value.__exit__.assert_called_once()
-            self.assertTrue({"condition", "mode", "policy_id"}.isdisjoint(runs[0]))
-            self.assertIn("scenario_id", runs[0])
-            self.assertEqual(list(runs[0]), ["replication", "seed", "scenario_id",
-                                           "service_configuration", "order_priority", "metric"])
+            with (output_dir / "food-only_results.csv").open(
+                    newline="", encoding="utf-8") as handle:
+                food_only = list(csv.DictReader(handle))
+            with (output_dir / "integration_results.csv").open(
+                    newline="", encoding="utf-8") as handle:
+                integrated = list(csv.DictReader(handle))
+            lead_path = output_dir / "paired_results_customer_lead_time_minutes.csv"
+            with lead_path.open(newline="", encoding="utf-8") as handle:
+                paired = list(csv.DictReader(handle))
+            store_path = output_dir / "paired_results_store_total_revenue_rp.csv"
+            with store_path.open(newline="", encoding="utf-8") as handle:
+                store_paired = list(csv.DictReader(handle))
+
+            self.assertEqual(len(FakeModel.configs), 216)  # (81 + 27) x 2 seeds
+            self.assertEqual(len(food_only), 162)
+            self.assertEqual(len(integrated), 162)
+            self.assertEqual(len(paired), 162)
+            self.assertEqual(len(store_paired), 162)
+            self.assertEqual(self.progress_factory.call_args.kwargs["total"], 216)
+            self.assertEqual(self.progress.update.call_count, 216)
+            self.assertEqual(list(food_only[0]), list(experiment.RESULT_COLUMNS))
+            self.assertEqual(list(integrated[0]), list(experiment.RESULT_COLUMNS))
+            self.assertEqual(list(paired[0]), list(experiment.PAIRED_COLUMNS))
+
+            self.assertEqual(food_only[0]["scenario_id"], "R01_S001")
+            self.assertEqual(integrated[-1]["scenario_id"], "R02_S081")
+            repeated = food_only[:3]
+            self.assertEqual({row["num_stores"] for row in repeated}, {"11", "15", "19"})
             self.assertEqual(
-                {(r["service_configuration"], r["order_priority"]) for r in runs},
-                {("food_only", "nearest"), ("food_only", "oldest"),
-                 ("food_grocery", "nearest"), ("food_grocery", "oldest")})
-            self.assertTrue(all(c.pickup_order == "grocery_first" and
-                                c.max_extra_service_ticks is None for c in FakeModel.configs))
-            self.assertTrue(all(c.store_selection == "nearest_restaurant" for c in FakeModel.configs))
-            self.assertEqual(len(food_only), 4)
-            self.assertEqual(len(food_grocery), 4)
-            self.assertEqual({c.order_priority for c in food_only}, {"nearest", "oldest"})
-            self.assertEqual({c.order_priority for c in food_grocery}, {"nearest", "oldest"})
-            self.assertEqual({r["scenario_id"] for r in runs},
-                             {"P01", "P02", "P03", "P04"})
-            self.assertEqual({r["seed"] for r in runs}, {"10", "11"})
+                len({row["customer_lead_time_minutes"] for row in repeated}), 1)
+            self.assertTrue(all(float(row["difference"]) == 100 for row in paired))
+            self.assertTrue(all(row["food_only"] == "" and row["difference"] == ""
+                                for row in store_paired))
+            self.assertTrue(all(row["integration"] != "" for row in store_paired))
 
-    def test_sensitivity_requires_explicit_policy_and_pairs_same_policy(self):
-        with TemporaryDirectory() as temporary:
-            missing_output = Path(temporary) / "missing"
-            with self.assertRaisesRegex(ValueError, "explicitly selected DOE policy"):
-                policy.run(args_for("sensitivity", missing_output))
-            self.assertFalse(missing_output.exists())
-
-            output_dir = Path(temporary) / "sensitivity"
-            selected = {
-                "order_priority": "oldest",
-            }
-            policy.run(args_for("sensitivity", output_dir, **selected))
-
-            baselines = [config for config in FakeModel.configs if config.p_integration == 0]
-            self.assertTrue(baselines)
-            self.assertTrue(all(config.order_priority == "oldest" for config in baselines))
+            self.assertEqual({config.order_priority for config in FakeModel.configs}, {"nearest"})
             self.assertTrue(all(config.store_selection == "nearest_restaurant"
                                 for config in FakeModel.configs))
-            self.assertTrue(all(config.pickup_order == "grocery_first" and
-                                config.max_extra_service_ticks is None for config in FakeModel.configs))
-            self.assertEqual(len(FakeModel.configs), 32)  # (9 contexts + 7 controls) x 2 seeds
-            self.assertEqual([p.name for p in output_dir.iterdir()], ["simulation_results.csv"])
-            with (output_dir / "simulation_results.csv").open(newline="", encoding="utf-8") as handle:
-                runs = list(csv.DictReader(handle))
-            self.assertEqual(len(runs), 32)
-            self.assertEqual(self.progress_factory.call_args.kwargs["total"], 32)
-            self.assertEqual(self.progress.update.call_count, 32)
-            self.assertEqual(list(runs[0]), ["replication", "seed", "scenario_id",
-                                           "p_integration", "daily_customers",
-                                           "food_preparation_multiplier", "grocery_preparation_multiplier",
-                                           "service_configuration", "order_priority", "metric"])
-            self.assertTrue({"condition", "mode", "policy_id"}.isdisjoint(runs[0]))
-            self.assertIn("scenario_id", runs[0])
-            self.assertTrue(all(row["order_priority"] == "oldest" for row in runs))
-            self.assertEqual({row["scenario_id"] for row in runs}, {"P_SELECTED", "P_BASELINE"})
 
-    def test_sensitivity_rejects_removed_policy_levels_before_writing(self):
-        for priority in ("highest_value", "random"):
-            with self.subTest(priority=priority), TemporaryDirectory() as temporary:
+    def test_invalid_replication_and_seed_fail_before_writing(self):
+        for overrides, message in (({"replications": 0}, "At least one"),
+                                   ({"seed_start": -1}, "nonnegative")):
+            with self.subTest(overrides=overrides), TemporaryDirectory() as temporary:
                 output_dir = Path(temporary) / "invalid"
-                with self.assertRaisesRegex(ValueError, "selected from the DOE levels"):
-                    policy.run(args_for("sensitivity", output_dir, order_priority=priority))
+                with self.assertRaisesRegex(ValueError, message):
+                    experiment.run(args_for(output_dir, **overrides))
                 self.assertFalse(output_dir.exists())
 
 

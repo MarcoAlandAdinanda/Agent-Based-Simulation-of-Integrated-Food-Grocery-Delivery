@@ -47,7 +47,7 @@ class SharedScenarioTests(unittest.TestCase):
 
     def test_parameter_validation(self):
         for value in (0, -1, 1.5, True):
-            for field in ("daily_customers", "num_drivers", "num_stores"):
+            for field in ("daily_customers", "num_drivers", "num_restaurants", "num_stores"):
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                     SimulationConfig(0.5, **{field: value})
         for kwargs in ({"food_preparation_multiplier": 0},
@@ -123,41 +123,71 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertEqual(order.grocery.merchant_id,
                              model.stores[expected].unique_id)
 
+    def test_uniform_restaurant_choice_uses_shared_uniform_for_variable_counts(self):
+        scenario = build_experiment_scenario(
+            42, daily_customers=24, num_drivers=2, num_restaurants=62)
+        model = IntegratedDeliveryModel(
+            SimulationConfig(0, seed=42, daily_customers=24, num_drivers=2,
+                             num_restaurants=38),
+            scenario=scenario,
+        )
+        model.run()
+        for index, order in enumerate(model.orders.values()):
+            expected = min(int(scenario.orders[index].restaurant_uniform * 38), 37)
+            self.assertEqual(order.food.merchant_id,
+                             model.restaurants[expected].unique_id)
 
-    def test_doe_exports_only_simulation_results_with_stakeholder_kpis(self):
-        reference = {**policy.REF, "daily_customers": 24}
+
+    def test_unified_experiment_exports_wide_and_per_metric_tables(self):
+        context = {"daily_customers": (24,), "num_drivers": (2,),
+                   "num_restaurants": (4,), "num_stores": (3,)}
+        reference = {"p_integration": 0.44, "daily_customers": 24, "num_drivers": 2,
+                     "num_restaurants": 4, "num_stores": 3}
         with tempfile.TemporaryDirectory() as temporary:
-            output_dir = Path(temporary) / "doe"
-            with patch.object(policy, "REF", reference), patch.object(policy, "NUM_DRIVERS", 2), \
+            output_dir = Path(temporary) / "experiment"
+            with patch.object(policy, "CONTEXT", context), \
+                    patch.object(policy, "FACTOR_NAMES", tuple(context)), \
+                    patch.object(policy, "BASELINE_FACTOR_NAMES", tuple(context)[:-1]), \
+                    patch.object(policy, "REF", reference), \
                     patch.object(IntegratedDeliveryModel, "export_results",
                                  side_effect=AssertionError("Detailed export must not be called")):
                 policy.main(["--replications", "1", "--seed-start", "42",
                              "--output-dir", str(output_dir)])
-            self.assertEqual([p.name for p in output_dir.iterdir()], ["simulation_results.csv"])
-            with (output_dir / "simulation_results.csv").open(newline="", encoding="utf-8") as handle:
-                rows = list(csv.DictReader(handle))
-            self.assertEqual(len(rows), 4)
-            metadata = {"replication", "seed", "scenario_id",
-                        "service_configuration", "order_priority"}
+            expected_files = {"food-only_results.csv", "integration_results.csv"}
+            expected_files.update(
+                f"paired_results_{metric}.csv" for metric in policy.EXPERIMENT_METRICS)
+            self.assertEqual({p.name for p in output_dir.iterdir()}, expected_files)
+            with (output_dir / "food-only_results.csv").open(
+                    newline="", encoding="utf-8") as handle:
+                food_only = list(csv.DictReader(handle))
+            with (output_dir / "integration_results.csv").open(
+                    newline="", encoding="utf-8") as handle:
+                integration = list(csv.DictReader(handle))
+            paired_path = output_dir / "paired_results_total_emission_g_co2.csv"
+            with paired_path.open(newline="", encoding="utf-8") as handle:
+                paired = list(csv.DictReader(handle))
+            self.assertEqual(len(food_only), 1)
+            self.assertEqual(len(integration), 1)
+            self.assertEqual(len(paired), 1)
             self.assertEqual(len(policy.EXPERIMENT_METRICS), 18)
-            self.assertEqual(set(rows[0]), metadata | set(policy.EXPERIMENT_METRICS))
-            self.assertEqual(len(rows[0]), 23)
-            self.assertEqual({row["scenario_id"] for row in rows},
-                             {"P01", "P02", "P03", "P04"})
-            scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
-            for row in rows:
-                summary = IntegratedDeliveryModel(
-                    SimulationConfig(0 if row["service_configuration"] == "food_only"
-                                     else reference["p_integration"], seed=42,
-                                     daily_customers=24, num_drivers=2,
-                                     store_selection=policy.FIXED_POLICY["store_selection"],
-                                     order_priority=row["order_priority"],
-                                     pickup_order=policy.FIXED_POLICY["pickup_order"], max_extra_service_ticks=None),
-                    scenario=scenario).run()
-                self.assertEqual(row["seed"], "42")
-                self.assertEqual(row["replication"], "1")
+            self.assertEqual(list(food_only[0]), list(policy.RESULT_COLUMNS))
+            self.assertEqual(list(integration[0]), list(policy.RESULT_COLUMNS))
+            self.assertEqual(list(paired[0]), list(policy.PAIRED_COLUMNS))
+            self.assertEqual(food_only[0]["scenario_id"], "R01_S001")
+            self.assertEqual(integration[0]["scenario_id"], "R01_S001")
+            scenario = build_experiment_scenario(
+                42, daily_customers=24, num_drivers=2, num_restaurants=4, num_stores=3)
+            for p_integration, row in ((0, food_only[0]),
+                                       (reference["p_integration"], integration[0])):
+                summary = IntegratedDeliveryModel(SimulationConfig(
+                    p_integration, seed=42, daily_customers=24, num_drivers=2,
+                    num_restaurants=4, num_stores=3,
+                    store_selection=policy.FIXED_POLICY["store_selection"],
+                    order_priority=policy.FIXED_ORDER_PRIORITY,
+                    pickup_order=policy.FIXED_POLICY["pickup_order"],
+                    max_extra_service_ticks=None), scenario=scenario).run()
                 self.assertEqual(float(row["driver_fuel_cost_rp"]), float(summary["driver_operating_cost"]))
-                if row["service_configuration"] == "food_only":
+                if p_integration == 0:
                     self.assertEqual(row["store_handover_time_minutes"], "")
                     self.assertEqual(row["store_total_revenue_rp"], "")
                 self.assertEqual(float(row["total_emission_g_co2"]), float(summary["emission_units"]))

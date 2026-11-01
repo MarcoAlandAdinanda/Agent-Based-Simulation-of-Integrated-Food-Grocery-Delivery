@@ -793,6 +793,7 @@ class FullRunAndExportTests(unittest.TestCase):
             self.assertEqual(sum(Decimal(o["driver_revenue"]) for o in orders), Decimal(summary["driver_revenue"]))
             self.assertEqual(metadata["config"], {"p_integration": 0.5, "seed": 42,
                                                    "daily_customers": 300, "num_drivers": self.model.config.num_drivers,
+                                                   "num_restaurants": self.model.config.num_restaurants,
                                                    "num_stores": self.model.config.num_stores,
                                                    "food_preparation_multiplier": 1.0,
                                                    "grocery_preparation_multiplier": 1.0,

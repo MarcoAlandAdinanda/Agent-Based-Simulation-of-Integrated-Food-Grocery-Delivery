@@ -1,13 +1,27 @@
 # KPI output eksperimen: produktivitas dan emisi
 
-`src/simulation_experiments.py` menghasilkan satu `simulation_results.csv`.
-Satu baris adalah satu skenario dalam satu replikasi. Kontrak ini menggantikan
-25 KPI stakeholder sebelumnya; CSV hasil lama tidak diubah atau dihitung ulang.
+`src/simulation_experiments.py` menghasilkan tiga jenis output atau 20 file CSV
+fisik dari satu eksperimen faktorial terpadu. Kontrak ini menggantikan 25 KPI
+stakeholder sebelumnya; CSV hasil lama tidak diubah atau dihitung ulang.
 
-- DOE: **23 kolom** = `replication`, `seed`, `scenario_id`, `service_configuration`, `order_priority`, lalu 18 KPI di bawah.
-- Sensitivity: **27 kolom** = identitas yang sama ditambah `p_integration`, `daily_customers`, `food_preparation_multiplier`, `grocery_preparation_multiplier`, lalu 18 KPI yang sama. Empat konteks disisipkan setelah `scenario_id`.
-- DOE tetap 2 x 2: food_only/food_grocery x nearest/oldest; P01 sampai P04.
-- Store terdekat Restaurant, grocery-first dan tanpa batas tambahan rute tetap berlaku. Sensitivity terpisah, tanpa pemilihan pemenang otomatis.
+- `food-only_results.csv`: **23 kolom** = `scenario_id`, empat faktor, dan 18 KPI.
+  Terdapat 81 baris per replikasi. Hanya 27 baseline food-only yang disimulasikan;
+  setiap hasil ditulis ulang pada tiga level Store untuk menyelaraskan tabel.
+- `integration_results.csv`: struktur **23 kolom** yang sama dan 81 baris per
+  replikasi.
+- Delapan belas `paired_results_{nama_metric}.csv`: masing-masing **8 kolom** =
+  `scenario_id`, empat faktor, `food_only`, `integration`, dan `difference`.
+  Setiap file berisi 81 baris per replikasi. Store KPI mempunyai `food_only` dan
+  `difference` kosong karena tidak berlaku pada layanan food-only.
+- Tidak ada output maupun kode ANOVA/uji statistik pada controller simulasi.
+  Analisis statistik dilakukan terpisah menggunakan CSV tersebut.
+- Empat faktor adalah `daily_customers` 225/300/375, `num_drivers` 9/12/15,
+  `num_restaurants` 38/50/62, dan `num_stores` 11/15/19. `p_integration=0.44`
+  pada food-grocery; `order_priority=nearest`, Store terdekat Restaurant,
+  grocery-first, dan tanpa batas tambahan rute ditahan tetap.
+- ID output menggabungkan replikasi dan kondisi, misalnya `R01_S001`.
+  `S001`--`S081` menandai kondisi faktorial; pemetaan internal memakai 27
+  baseline food-only unik tanpa menambah kolom pada CSV.
 - Nilai uang menggunakan Decimal rupiah tanpa pembulatan; waktu menit; persentase 0-100; nilai tidak teramati/parameter belum tersedia ditulis kosong, bukan nol.
 
 ## Produktivitas (17 KPI)
