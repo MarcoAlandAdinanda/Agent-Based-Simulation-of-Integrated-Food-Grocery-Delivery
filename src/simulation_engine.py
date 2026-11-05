@@ -35,6 +35,7 @@ if __package__:
     from .simulation_parameters import (
         ROOT, DEFAULT_DEMAND_CSV, GRID_WIDTH, GRID_HEIGHT, NUM_DRIVERS,
         NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TICKS_PER_HOUR, TIMEOUT,
+        GROCERY_DELAY_TICKS,
         DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
@@ -45,6 +46,7 @@ else:
     from simulation_parameters import (
         ROOT, DEFAULT_DEMAND_CSV, GRID_WIDTH, GRID_HEIGHT, NUM_DRIVERS,
         NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TICKS_PER_HOUR, TIMEOUT,
+        GROCERY_DELAY_TICKS,
         DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
         FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
@@ -65,6 +67,7 @@ FINANCIAL_NOTE = (
 
 class OrderType(StrEnum):
     FOOD_ONLY = "FOOD_ONLY"
+    GROCERY_ONLY = "GROCERY_ONLY"
     INTEGRATED = "INTEGRATED"
 
 
@@ -119,6 +122,10 @@ class SimulationConfig:
     max_extra_service_ticks: int | None = None
     order_priority: str = "nearest"
     fuel_cost_per_km_rp: Decimal | None = FUEL_COST_PER_KM_RP
+    # The factorial experiment uses these explicit policies.  None retains the
+    # legacy Bernoulli food-only/integrated behavior for standalone runs.
+    delivery_mode: str | None = None
+    grocery_order_timing: str = "immediate"
 
     def __post_init__(self):
         if (isinstance(self.p_integration, bool)
@@ -144,6 +151,10 @@ class SimulationConfig:
             raise ValueError("pickup_order must be grocery_first or food_first.")
         if self.order_priority not in ("highest_value", "nearest", "oldest"):
             raise ValueError("order_priority must be highest_value, nearest or oldest.")
+        if self.delivery_mode not in (None, "separated", "integrated"):
+            raise ValueError("delivery_mode must be separated, integrated, or None.")
+        if self.grocery_order_timing not in ("immediate", "delayed"):
+            raise ValueError("grocery_order_timing must be immediate or delayed.")
         for name in ("max_extra_service_ticks",):
             value = getattr(self, name)
             if value is not None and (isinstance(value, bool) or not isinstance(value, Integral) or value < 0):
@@ -182,7 +193,7 @@ class ScenarioOrder:
 
 @dataclass(frozen=True)
 class ExperimentScenario:
-    """Exogenous day shared by all policies in one paired replication."""
+    """Reproducible exogenous day generated for one simulation run."""
     seed: int
     demand_sha256: str
     driver_positions: tuple[tuple[int, int], ...]
@@ -203,7 +214,7 @@ def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND
                               num_drivers: int = NUM_DRIVERS,
                               num_restaurants: int = NUM_RESTAURANTS,
                               num_stores: int = NUM_STORES) -> ExperimentScenario:
-    """Pre-draw all exogenous values, including potential grocery for food-only orders."""
+    """Pre-draw all exogenous values required by either delivery mode."""
     config = SimulationConfig(p_integration=0, seed=seed, demand_csv=demand_csv,
                               daily_customers=daily_customers, num_drivers=num_drivers,
                               num_restaurants=num_restaurants, num_stores=num_stores)
@@ -340,10 +351,12 @@ class MerchantOrderComponent:
 class Order:
     order_id: int
     customer_id: int
+    request_id: int
     customer_pos: tuple[int, int]
     order_type: OrderType
     created_tick: int
-    food: MerchantOrderComponent
+    available_tick: int
+    food: MerchantOrderComponent | None = None
     grocery: MerchantOrderComponent | None = None
     status: OrderStatus = OrderStatus.AVAILABLE
     assigned_driver_id: int | None = None  # Historical identity retained after delivery.
@@ -370,7 +383,7 @@ class Order:
 
     @property
     def components(self) -> tuple[MerchantOrderComponent, ...]:
-        return (self.food,) if self.grocery is None else (self.food, self.grocery)
+        return tuple(component for component in (self.food, self.grocery) if component is not None)
 
     @property
     def movement_count(self) -> int:
@@ -385,7 +398,8 @@ class Order:
             "cancellation_wait_ticks": elapsed(self.cancelled_tick, self.created_tick),
             # In-progress waits are retained separately; averages use finished pickups.
             "food_pickup_wait_ticks": (self.food_pickup_wait_ticks
-                                       if self.food.handed_over_tick is not None else None),
+                                       if self.food is not None and self.food.handed_over_tick is not None
+                                       else None),
             "grocery_pickup_wait_ticks": (self.grocery_pickup_wait_ticks if self.grocery is not None
                                           and self.grocery.handed_over_tick is not None else None),
         }
@@ -395,21 +409,27 @@ class Customer(mesa.Agent):
     def __init__(self, model: IntegratedDeliveryModel):
         super().__init__(model)
         self.state = CustomerState.WAITING
-        self.order_id: int | None = None
+        self.order_id: int | None = None  # Legacy convenience for single-order runs.
+        self.order_ids: list[int] = []
+        self.expected_order_count = 1
 
     def step(self):
         """PDF §1.13-1.14: observe only shared order status and assignment."""
-        order = self.model.orders[self.order_id]
         tick = self.model.tick_counter
-        if order.assigned_driver_id is not None:
-            self.state = CustomerState.IN_SERVICE
-        elif order.status == OrderStatus.AVAILABLE and tick - order.created_tick >= TIMEOUT:
-            order.status = OrderStatus.CANCELLED
-            order.cancelled_tick = tick
-            self.state = CustomerState.EXIT
-        if order.status == OrderStatus.DELIVERED:
-            order.status = OrderStatus.COMPLETED
-            order.completed_tick = tick
+        orders = [self.model.orders[order_id] for order_id in self.order_ids]
+        for order in orders:
+            if order.assigned_driver_id is not None:
+                self.state = CustomerState.IN_SERVICE
+            elif (order.status == OrderStatus.AVAILABLE and tick >= order.available_tick
+                  and tick - order.available_tick >= TIMEOUT):
+                order.status = OrderStatus.CANCELLED
+                order.cancelled_tick = tick
+            if order.status == OrderStatus.DELIVERED:
+                order.status = OrderStatus.COMPLETED
+                order.completed_tick = tick
+        if (len(orders) == self.expected_order_count
+                and all(order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+                        for order in orders)):
             self.state = CustomerState.EXIT
 
 
@@ -457,6 +477,12 @@ class Merchant(mesa.Agent):
 
     def _can_handover(self, order: Order, component: MerchantOrderComponent) -> bool:
         driver = self.model.drivers_by_id.get(order.assigned_driver_id)
+        earlier_component_handed_over = True
+        if order.food is not None and order.grocery is not None:
+            if component is order.food and self.model.config.pickup_order == "grocery_first":
+                earlier_component_handed_over = order.grocery.status == ComponentStatus.HANDED_OVER
+            elif component is order.grocery and self.model.config.pickup_order == "food_first":
+                earlier_component_handed_over = order.food.status == ComponentStatus.HANDED_OVER
         return (
             component.status == ComponentStatus.READY
             and order.status == OrderStatus.ASSIGNED
@@ -464,9 +490,7 @@ class Merchant(mesa.Agent):
             and driver.current_order_id == order.order_id
             and driver.pos == self.pos
             and driver.state == self.pickup_state
-            and (order.grocery is None or self.model.config.pickup_order == "food_first"
-                 or self.kind == "GROCERY"
-                 or order.grocery.status == ComponentStatus.HANDED_OVER)
+            and earlier_component_handed_over
         )
 
     def _handle_timeout(self, component: MerchantOrderComponent):
@@ -499,7 +523,16 @@ class Driver(mesa.Agent):
         self.busy_ticks = 0
         self.idle_since_tick = 0
         self.assignment_waits: list[int] = []
+        self.between_order_idle_waits: list[int] = []
+        self.completed_deliveries = 0
         self.revenue = ZERO
+
+    def _pickup_sequence(self, order: Order):
+        food = ("FOOD_PICKUP", order.food, DriverState.FOOD_TRAVEL, DriverState.FOOD_PICKUP)
+        grocery = ("GROCERY_PICKUP", order.grocery,
+                   DriverState.GROCERY_TRAVEL, DriverState.GROCERY_PICKUP)
+        sequence = (grocery, food) if self.model.config.pickup_order == "grocery_first" else (food, grocery)
+        return tuple(stop for stop in sequence if stop[1] is not None)
 
     @property
     def target_pos(self) -> tuple[int, int] | None:
@@ -513,10 +546,7 @@ class Driver(mesa.Agent):
         stops = []
         if self.state == DriverState.DELIVER:
             return [{"action": "DELIVER", "pos": order.customer_pos}]
-        sequence = (("GROCERY_PICKUP", order.grocery, DriverState.GROCERY_TRAVEL, DriverState.GROCERY_PICKUP),
-                    ("FOOD_PICKUP", order.food, DriverState.FOOD_TRAVEL, DriverState.FOOD_PICKUP))
-        if order.grocery is not None and self.model.config.pickup_order == "food_first":
-            sequence = tuple(reversed(sequence))
+        sequence = self._pickup_sequence(order)
         start = next((i for i, (_, _, travel, pickup) in enumerate(sequence)
                       if self.state in (travel, pickup)), 0)
         for action, component, _, _ in sequence[start:]:
@@ -530,25 +560,26 @@ class Driver(mesa.Agent):
         """Match the idle Driver to its highest-ranked route-eligible order."""
         if self.current_order_id is not None:
             raise RuntimeError("An idle driver cannot hold an operational order.")
-        candidates = [o for o in self.model.active_orders.values() if o.status == OrderStatus.AVAILABLE]
+        candidates = [o for o in self.model.active_orders.values()
+                      if o.status == OrderStatus.AVAILABLE
+                      and self.model.tick_counter >= o.available_tick]
         if not candidates:
             return
         def rank(order):
-            first = ((order.grocery if self.model.config.pickup_order == "grocery_first" else order.food)
-                     if order.grocery is not None else order.food)
+            first = self._pickup_sequence(order)[0][1]
             pos = self.model.merchants_by_id[first.merchant_id].pos
             distance = manhattan(self.pos, pos)
             # Lower creation ticks are older and should sort first in tuple ranking.
             age_priority = order.created_tick
             if self.model.config.order_priority == "highest_value":
-                basket_value = order.food.item_value + (order.grocery.item_value if order.grocery else 0)
+                basket_value = sum(component.item_value for component in order.components)
                 return -basket_value, age_priority, distance, order.order_id
             if self.model.config.order_priority == "oldest":
                 return age_priority, distance, order.order_id
             return distance, age_priority, order.order_id
         eligible = []
         for order in candidates:
-            if order.grocery is not None:
+            if order.food is not None and order.grocery is not None:
                 food_pos = self.model.merchants_by_id[order.food.merchant_id].pos
                 grocery_pos = self.model.merchants_by_id[order.grocery.merchant_id].pos
                 first, second = ((grocery_pos, food_pos) if self.model.config.pickup_order == "grocery_first"
@@ -568,9 +599,10 @@ class Driver(mesa.Agent):
         order.assigned_driver_id = self.unique_id
         order.assigned_tick = self.model.tick_counter
         self.assignment_waits.append(self.model.tick_counter - self.idle_since_tick)
+        if self.completed_deliveries:
+            self.between_order_idle_waits.append(self.model.tick_counter - self.idle_since_tick)
         self.current_order_id = order.order_id
-        self.state = (DriverState.GROCERY_TRAVEL if order.grocery is not None
-                      and self.model.config.pickup_order == "grocery_first" else DriverState.FOOD_TRAVEL)
+        self.state = self._pickup_sequence(order)[0][2]
 
     def _move(self, order: Order, state: DriverState):
         """PDF §1.8,1.17: choose an orthogonal step by squared Euclidean score."""
@@ -588,11 +620,7 @@ class Driver(mesa.Agent):
             if state == DriverState.DELIVER:
                 order.restaurant_to_customer_moves += 1
             else:
-                first_pickup_state = (
-                    DriverState.GROCERY_TRAVEL
-                    if order.grocery is not None and self.model.config.pickup_order == "grocery_first"
-                    else DriverState.FOOD_TRAVEL
-                )
+                first_pickup_state = self._pickup_sequence(order)[0][2]
                 if state == first_pickup_state:
                     order.first_pickup_moves += 1
                 elif order.grocery is not None:
@@ -624,16 +652,16 @@ class Driver(mesa.Agent):
                     order.food_arrival_tick = self.model.tick_counter
         elif initial_state == DriverState.GROCERY_PICKUP:
             if order.grocery.status == ComponentStatus.HANDED_OVER:
-                self.state = (DriverState.FOOD_TRAVEL if self.model.config.pickup_order == "grocery_first"
-                              else DriverState.DELIVER)
+                remaining = [stop for stop in self._pickup_sequence(order)
+                             if stop[1].status != ComponentStatus.HANDED_OVER]
+                self.state = remaining[0][2] if remaining else DriverState.DELIVER
             else:
                 order.grocery_pickup_wait_ticks += 1
         elif initial_state == DriverState.FOOD_PICKUP:
             if order.food.status == ComponentStatus.HANDED_OVER:
-                self.state = (DriverState.GROCERY_TRAVEL
-                              if order.grocery is not None
-                              and self.model.config.pickup_order == "food_first"
-                              else DriverState.DELIVER)
+                remaining = [stop for stop in self._pickup_sequence(order)
+                             if stop[1].status != ComponentStatus.HANDED_OVER]
+                self.state = remaining[0][2] if remaining else DriverState.DELIVER
             else:
                 order.food_pickup_wait_ticks += 1
         elif initial_state == DriverState.DELIVER:
@@ -645,6 +673,7 @@ class Driver(mesa.Agent):
                 order.delivered_tick = self.model.tick_counter
                 self.state = DriverState.IDLE
                 self.idle_since_tick = self.model.tick_counter + 1
+                self.completed_deliveries += 1
                 # The order retains assigned_driver_id for next-tick settlement.
                 self.current_order_id = None
 
@@ -661,6 +690,10 @@ class IntegratedDeliveryModel(mesa.Model):
         self.customers: dict[int, Customer] = {}
         self.kpi_records: list[dict] = []
         self._scenario_orders = None
+        self._created_request_count = 0
+        self._pending_grocery_orders: list[
+            tuple[int, Customer, int, Store, int, int]
+        ] = []
         self.last_driver_activation_order: tuple[int, ...] = ()
         self.platform_revenue = ZERO
         csv_bytes = config.demand_csv.read_bytes()
@@ -742,20 +775,27 @@ class IntegratedDeliveryModel(mesa.Model):
         return min(enumerate(self.stores), key=lambda pair: (manhattan(pair[1].pos, target), pair[0]))[1]
 
     def _create_order(self) -> Order:
-        """PDF §1.5,1.10,1.15: one customer, one order, independently drawn components."""
+        """Create one customer request under the configured delivery policy.
+
+        Legacy runs create one food or integrated order.  Experiment runs create
+        two independently delivered orders for ``separated`` or one two-component
+        order for ``integrated``.  In both experiment modes the customer identity
+        and the underlying food/grocery draws are shared within the request.
+        """
         customer = Customer(self)
-        exogenous = (self._scenario_orders[len(self.orders)]
+        exogenous = (self._scenario_orders[self._created_request_count]
                      if self.experiment_scenario is not None else None)
         self.grid.place_agent(customer, exogenous.customer_pos if exogenous else self._random_position())
+        self._created_request_count += 1
         if exogenous is None:
-            integrated = bool(self.rng.binomial(1, self.config.p_integration))
             restaurant = self.restaurants[int(self.rng.integers(len(self.restaurants)))]
             store = self._select_store(int(self.rng.integers(len(self.stores))),
-                                       restaurant.pos, customer.pos) if integrated else None
+                                       restaurant.pos, customer.pos)
             food_preparation = self._food_preparation_duration()
             food_item_value = self._normal_nonnegative_integer(*FOOD_ITEM_VALUE)
+            grocery_preparation = self._normal_nonnegative_integer(*GROCERY_PREPARATION)
+            grocery_item_value = self._normal_nonnegative_integer(*GROCERY_ITEM_VALUE)
         else:
-            integrated = exogenous.integration_uniform < self.config.p_integration
             restaurant_index = min(
                 int(exogenous.restaurant_uniform * len(self.restaurants)),
                 len(self.restaurants) - 1,
@@ -763,42 +803,108 @@ class IntegratedDeliveryModel(mesa.Model):
             restaurant = self.restaurants[restaurant_index]
             store_index = min(int(exogenous.store_uniform * len(self.stores)), len(self.stores) - 1)
             store = self._select_store(store_index, restaurant.pos,
-                                       customer.pos) if integrated else None
+                                       customer.pos)
             food_preparation = exogenous.food_preparation
             food_item_value = exogenous.food_item_value
-        order_id = len(self.orders) + 1
-        food = MerchantOrderComponent(order_id, restaurant.unique_id, "FOOD", self.tick_counter,
-                                      math.ceil(food_preparation * self.config.food_preparation_multiplier),
-                                      food_item_value)
-        grocery = None
-        if store is not None:
-            grocery = MerchantOrderComponent(order_id, store.unique_id, "GROCERY", self.tick_counter,
-                                             math.ceil((exogenous.grocery_preparation if exogenous else
-                                                        self._normal_nonnegative_integer(*GROCERY_PREPARATION))
-                                                       * self.config.grocery_preparation_multiplier),
-                                             (exogenous.grocery_item_value if exogenous else
-                                              self._normal_nonnegative_integer(*GROCERY_ITEM_VALUE)))
-            store.components[order_id] = grocery
-        restaurant.components[order_id] = food
-        order = Order(order_id, customer.unique_id, tuple(customer.pos),
-                      OrderType.INTEGRATED if integrated else OrderType.FOOD_ONLY,
-                      self.tick_counter, food, grocery)
-        billable_steps = manhattan(restaurant.pos, customer.pos)
-        if store is not None:
-            billable_steps += manhattan(store.pos, restaurant.pos)
-        order.billable_distance_km = billable_steps * KM_PER_STEP
-        order.delivery_fee = max(
-            DELIVERY_MINIMUM_FEE,
-            DELIVERY_FEE_PER_KM * order.billable_distance_km,
-        )
-        item_total = sum(c.item_value for c in order.components)
-        order.tax = TAX_RATE * item_total
-        order.customer_payment = item_total + order.tax + order.delivery_fee
-        customer.order_id = order_id
+            grocery_preparation = exogenous.grocery_preparation
+            grocery_item_value = exogenous.grocery_item_value
+
+        request_id = customer.unique_id
         self.customers[customer.unique_id] = customer
-        self.orders[order_id] = order
-        self.active_orders[order_id] = order
-        return order
+        delay = GROCERY_DELAY_TICKS if self.config.grocery_order_timing == "delayed" else 0
+
+        def create_operational_order(order_type: OrderType, created_tick: int,
+                                     available_tick: int) -> Order:
+            order_id = len(self.orders) + 1
+            food = (MerchantOrderComponent(
+                order_id, restaurant.unique_id, "FOOD", self.tick_counter,
+                math.ceil(food_preparation * self.config.food_preparation_multiplier),
+                food_item_value) if order_type != OrderType.GROCERY_ONLY else None)
+            grocery_created_tick = self.tick_counter + delay if order_type == OrderType.INTEGRATED else created_tick
+            grocery = (MerchantOrderComponent(
+                order_id, store.unique_id, "GROCERY", grocery_created_tick,
+                math.ceil(grocery_preparation * self.config.grocery_preparation_multiplier),
+                grocery_item_value) if order_type != OrderType.FOOD_ONLY else None)
+            if food is not None:
+                restaurant.components[order_id] = food
+            if grocery is not None:
+                store.components[order_id] = grocery
+            order = Order(
+                order_id=order_id, customer_id=customer.unique_id, request_id=request_id,
+                customer_pos=tuple(customer.pos), order_type=order_type,
+                created_tick=created_tick, available_tick=available_tick,
+                food=food, grocery=grocery,
+            )
+            if order_type == OrderType.FOOD_ONLY:
+                billable_steps = manhattan(restaurant.pos, customer.pos)
+            elif order_type == OrderType.GROCERY_ONLY:
+                billable_steps = manhattan(store.pos, customer.pos)
+            else:
+                billable_steps = (manhattan(store.pos, restaurant.pos)
+                                  + manhattan(restaurant.pos, customer.pos))
+            order.billable_distance_km = billable_steps * KM_PER_STEP
+            order.delivery_fee = max(
+                DELIVERY_MINIMUM_FEE,
+                DELIVERY_FEE_PER_KM * order.billable_distance_km,
+            )
+            item_total = sum(c.item_value for c in order.components)
+            order.tax = TAX_RATE * item_total
+            order.customer_payment = item_total + order.tax + order.delivery_fee
+            customer.order_ids.append(order_id)
+            if customer.order_id is None:
+                customer.order_id = order_id
+            self.orders[order_id] = order
+            self.active_orders[order_id] = order
+            return order
+
+        if self.config.delivery_mode == "separated":
+            customer.expected_order_count = 2
+            food_order = create_operational_order(
+                OrderType.FOOD_ONLY, self.tick_counter, self.tick_counter)
+            if delay:
+                self._pending_grocery_orders.append(
+                    (self.tick_counter + delay, customer, request_id, store,
+                     grocery_preparation, grocery_item_value))
+            else:
+                create_operational_order(OrderType.GROCERY_ONLY,
+                                         self.tick_counter, self.tick_counter)
+            return food_order
+
+        if self.config.delivery_mode == "integrated":
+            integrated = True
+        elif exogenous is None:
+            integrated = bool(self.rng.binomial(1, self.config.p_integration))
+        else:
+            integrated = exogenous.integration_uniform < self.config.p_integration
+        order_type = OrderType.INTEGRATED if integrated else OrderType.FOOD_ONLY
+        available_tick = self.tick_counter + delay if integrated else self.tick_counter
+        return create_operational_order(order_type, self.tick_counter, available_tick)
+
+    def _release_pending_grocery_orders(self) -> None:
+        """Create delayed separated grocery orders at their customer request tick."""
+        due = [item for item in self._pending_grocery_orders if item[0] == self.tick_counter]
+        self._pending_grocery_orders = [item for item in self._pending_grocery_orders
+                                        if item[0] != self.tick_counter]
+        for release_tick, customer, request_id, store, preparation, item_value in due:
+            order_id = len(self.orders) + 1
+            grocery = MerchantOrderComponent(
+                order_id, store.unique_id, "GROCERY", release_tick,
+                math.ceil(preparation * self.config.grocery_preparation_multiplier), item_value)
+            store.components[order_id] = grocery
+            order = Order(
+                order_id=order_id, customer_id=customer.unique_id, request_id=request_id,
+                customer_pos=tuple(customer.pos), order_type=OrderType.GROCERY_ONLY,
+                created_tick=release_tick, available_tick=release_tick, grocery=grocery,
+            )
+            steps = manhattan(store.pos, customer.pos)
+            order.billable_distance_km = steps * KM_PER_STEP
+            order.delivery_fee = max(DELIVERY_MINIMUM_FEE,
+                                     DELIVERY_FEE_PER_KM * order.billable_distance_km)
+            order.tax = TAX_RATE * item_value
+            order.customer_payment = Decimal(item_value) + order.tax + order.delivery_fee
+            customer.order_ids.append(order_id)
+            self.orders[order_id] = order
+            self.active_orders[order_id] = order
 
     def _settle_order(self, order: Order):
         """PDF §1.18: post revenue once, exclusively on COMPLETED."""
@@ -827,10 +933,16 @@ class IntegratedDeliveryModel(mesa.Model):
             if driver is not None and driver.current_order_id == order.order_id:
                 driver.current_order_id = None
                 driver.state = DriverState.IDLE
-            customer = self.customers.pop(order.customer_id)
-            self.grid.remove_agent(customer)
-            customer.remove()
             del self.active_orders[order.order_id]
+            customer = self.customers.get(order.customer_id)
+            if customer is not None:
+                customer_orders = [self.orders[order_id] for order_id in customer.order_ids]
+                if (len(customer_orders) == customer.expected_order_count
+                        and all(item.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+                                for item in customer_orders)):
+                    self.customers.pop(customer.unique_id)
+                    self.grid.remove_agent(customer)
+                    customer.remove()
 
     def step(self):
         """Algorithm 1 / §1.1: domain ticks 0..1439, no post-horizon drain."""
@@ -839,6 +951,7 @@ class IntegratedDeliveryModel(mesa.Model):
         tick = self.tick_counter
         for _ in range(self.demand_schedule[tick]):
             self._create_order()
+        self._release_pending_grocery_orders()
         for customer in list(self.customers.values()):
             customer.step()
         for merchant in (*self.stores, *self.restaurants):
@@ -871,10 +984,8 @@ class IntegratedDeliveryModel(mesa.Model):
         integrated_orders = [order for order in orders if order.order_type == OrderType.INTEGRATED]
         completed_integrated_orders = [order for order in integrated_orders
                                        if order.status == OrderStatus.COMPLETED]
-        completed_food_service_units = len(completed_orders)
-        completed_grocery_service_units = sum(
-            order.order_type == OrderType.INTEGRATED for order in completed_orders
-        )
+        completed_food_service_units = sum(order.food is not None for order in completed_orders)
+        completed_grocery_service_units = sum(order.grocery is not None for order in completed_orders)
         completed_service_units = completed_food_service_units + completed_grocery_service_units
         moves = sum(d.movement_count for d in self.drivers)
         elapsed_driver_hours = len(self.drivers) * elapsed_ticks / TICKS_PER_HOUR
@@ -889,6 +1000,7 @@ class IntegratedDeliveryModel(mesa.Model):
             "elapsed_ticks": elapsed_ticks,
             "generated_orders": len(orders),
             "food_only_orders": types[OrderType.FOOD_ONLY],
+            "grocery_only_orders": types[OrderType.GROCERY_ONLY],
             "integrated_orders": types[OrderType.INTEGRATED],
             **{f"{status.value.lower()}_orders": statuses[status] for status in OrderStatus},
             "delivered_cumulative": sum(o.delivered_tick is not None for o in orders),
@@ -926,11 +1038,15 @@ class IntegratedDeliveryModel(mesa.Model):
             "preparation_stopped_events": sum(c.cancellation_event == "PREPARATION_STOPPED" for c in components),
             "driver_activation_order": ",".join(map(str, self.last_driver_activation_order)),
         }
-        food_completion_ticks = [elapsed(o.completed_tick, o.created_tick) for o in completed_orders]
+        food_orders = [order for order in orders if order.food is not None]
+        completed_food_orders = [order for order in food_orders
+                                 if order.status == OrderStatus.COMPLETED]
+        food_completion_ticks = [elapsed(o.completed_tick, o.created_tick)
+                                 for o in completed_food_orders]
         food_pickup_waits = [o.food_pickup_wait_ticks for o in orders
-                             if o.food.handed_over_tick is not None]
+                             if o.food is not None and o.food.handed_over_tick is not None]
         food_post_pickup_ticks = [elapsed(o.delivered_tick, o.food.handed_over_tick)
-                                  for o in completed_orders]
+                                  for o in completed_food_orders]
         integrated_completion_ticks = [elapsed(o.completed_tick, o.created_tick)
                                         for o in completed_integrated_orders]
         integrated_food_pickup_waits = [o.food_pickup_wait_ticks for o in integrated_orders
@@ -938,9 +1054,12 @@ class IntegratedDeliveryModel(mesa.Model):
         integrated_grocery_pickup_waits = [o.grocery_pickup_wait_ticks for o in integrated_orders
                                            if o.grocery is not None and o.grocery.handed_over_tick is not None]
         metrics.update({
-            "food_completion_rate": len(completed_orders) / len(orders) if orders else None,
-            "food_cancellation_rate": statuses[OrderStatus.CANCELLED] / len(orders) if orders else None,
-            "food_unfinished_rate": len(self.active_orders) / len(orders) if orders else None,
+            "food_completion_rate": (len(completed_food_orders) / len(food_orders)
+                                     if food_orders else None),
+            "food_cancellation_rate": (sum(o.status == OrderStatus.CANCELLED for o in food_orders)
+                                       / len(food_orders) if food_orders else None),
+            "food_unfinished_rate": (sum(o.order_id in self.active_orders for o in food_orders)
+                                     / len(food_orders) if food_orders else None),
             "mean_food_completion_ticks": mean_observed(food_completion_ticks),
             "mean_food_pickup_wait_ticks": mean_observed(food_pickup_waits),
             "mean_food_post_pickup_delivery_ticks": mean_observed(food_post_pickup_ticks),
@@ -990,9 +1109,9 @@ class IntegratedDeliveryModel(mesa.Model):
         row.update(order.time_metrics())
         row.update({
             "customer_x": order.customer_pos[0], "customer_y": order.customer_pos[1],
-            "restaurant_id": order.food.merchant_id,
+            "restaurant_id": order.food.merchant_id if order.food is not None else None,
             "store_id": order.grocery.merchant_id if order.grocery is not None else None,
-            "food_item_value": order.food.item_value,
+            "food_item_value": order.food.item_value if order.food is not None else 0,
             "grocery_item_value": order.grocery.item_value if order.grocery is not None else 0,
             "movement_count": order.movement_count,
             "travel_distance_km": order.movement_count * KM_PER_STEP,
@@ -1040,7 +1159,7 @@ class IntegratedDeliveryModel(mesa.Model):
         }
 
     def experiment_metrics(self) -> dict:
-        """Productivity and emissions; exact observation rules in the KPI catalog."""
+        """Return legacy diagnostics plus the active eight experiment outcomes."""
         orders = list(self.orders.values())
         completed = [o for o in orders if o.status == OrderStatus.COMPLETED]
         assigned = [o for o in orders if o.assigned_tick is not None]
@@ -1088,6 +1207,41 @@ class IntegratedDeliveryModel(mesa.Model):
             # Grocery service is not applicable in a food-only run.
             metrics["store_handover_time_minutes"] = None
             metrics["store_total_revenue_rp"] = None
+
+        requests: dict[int, list[Order]] = {}
+        for order in orders:
+            requests.setdefault(order.request_id, []).append(order)
+        expected_count = 2 if self.config.delivery_mode == "separated" else 1
+        completed_requests = [request_orders for request_orders in requests.values()
+                              if len(request_orders) == expected_count
+                              and all(order.status == OrderStatus.COMPLETED
+                                      for order in request_orders)]
+        request_lead_times = [
+            max(order.completed_tick for order in request_orders)
+            - min(order.created_tick for order in request_orders)
+            for request_orders in completed_requests
+        ]
+        request_merchant_waits = [
+            sum(order.food_pickup_wait_ticks + order.grocery_pickup_wait_ticks
+                for order in request_orders)
+            for request_orders in completed_requests
+        ]
+        fuel_cost = (distance * self.config.fuel_cost_per_km_rp
+                     if self.config.fuel_cost_per_km_rp is not None else None)
+        driver_revenue = sum((d.revenue for d in self.drivers), ZERO)
+        metrics.update({
+            "customer_lead_time": minutes(request_lead_times),
+            "driver_idle_time": minutes(
+                wait for driver in self.drivers for wait in driver.between_order_idle_waits),
+            "driver_merchant_wait_duration": minutes(request_merchant_waits),
+            "driver_profit": (driver_revenue - fuel_cost if fuel_cost is not None else None),
+            "restaurant_revenue": sum((m.revenue for m in self.restaurants), ZERO),
+            "store_revenue": sum((m.revenue for m in self.stores), ZERO),
+            "platform_revenue": sum((o.platform_revenue for o in orders if o.settled), ZERO),
+            "driver_completion_rate": (
+                100 * len(completed_requests) / len(requests)
+                if requests else None),
+        })
         return metrics
 
     def summary(self) -> dict:
@@ -1139,7 +1293,9 @@ class IntegratedDeliveryModel(mesa.Model):
                        "pickup_order": self.config.pickup_order,
                        "max_extra_service_ticks": self.config.max_extra_service_ticks,
                        "order_priority": self.config.order_priority,
-                       "fuel_cost_per_km_rp": self.config.fuel_cost_per_km_rp},
+                       "fuel_cost_per_km_rp": self.config.fuel_cost_per_km_rp,
+                       "delivery_mode": self.config.delivery_mode,
+                       "grocery_order_timing": self.config.grocery_order_timing},
             "experiment_scenario": ({"sha256": self.experiment_scenario.sha256,
                                      "seed": self.experiment_scenario.seed,
                                      "demand_sha256": self.experiment_scenario.demand_sha256}
@@ -1180,7 +1336,9 @@ class IntegratedDeliveryModel(mesa.Model):
             "policies": {
                 "merchant_selection": ("restaurant uniform; store " + self.config.store_selection +
                                        "; nearest uses Manhattan distance and lowest index for ties"),
-                "integration": "one Bernoulli draw at order creation; no independent grocery demand",
+                "delivery_mode": (self.config.delivery_mode or
+                                  "legacy Bernoulli food-only/integrated"),
+                "grocery_order_timing": self.config.grocery_order_timing,
                 "activation": "generate, customers, stores, restaurants, shuffled drivers, resolve, KPI",
                 "driver_shuffle": ("shared pre-drawn permutation each tick" if self.experiment_scenario is not None
                                    else "NumPy model RNG permutation each tick"),
@@ -1193,7 +1351,7 @@ class IntegratedDeliveryModel(mesa.Model):
                 "movement": "Von Neumann four-direction neighbors and current cell; squared Euclidean to target, then (x, y)",
                 "cancellation_accounting": "PREPARING only; merchant unit/product-value KPIs; no payment postings",
                 "replications": 1,
-                "random_inputs": ("pre-drawn scenario shared across paired runs" if self.experiment_scenario is not None
+                "random_inputs": ("pre-drawn scenario for this run" if self.experiment_scenario is not None
                                   else "single model RNG"),
                 "horizon": (f"hard stop after tick {HORIZON - 1}; "
                             "no drain or forced terminal status"),
@@ -1210,13 +1368,15 @@ class IntegratedDeliveryModel(mesa.Model):
                 "pickup_wait_ticks": "unsatisfied pickup-state activations; observed mean only after handover",
                 "pickup_wait_ticks_so_far": "all unsatisfied pickup activations, including unfinished pickups",
                 "driver_utilization": "busy ticks / elapsed ticks (fleet: sum / drivers / elapsed ticks)",
-                "completed_service_units": "one food unit per COMPLETED order plus one grocery unit per COMPLETED integrated order; equal unweighted units",
+                "completed_service_units": "one unit for each food/grocery component in a COMPLETED operational order",
                 "service_units_per_driver_hour": "completed_service_units / (drivers * elapsed_ticks / 60)",
                 "service_units_per_busy_driver_hour": "completed_service_units / (driver_busy_ticks / 60)",
                 "service_units_per_km": "completed_service_units / travel_distance_km",
                 "emission_intensity_per_service_unit": "emission_units / completed_service_units; model emission units, not calibrated CO2e",
-                "food_service_protection": "all generated orders contain food; completion, cancellation, unfinished, and mean completion, pickup-wait, and post-pickup delivery metrics cover all food demand",
+                "food_service_protection": "food-prefixed diagnostics cover only orders containing a food component",
                 "integrated_customer_experience": "completion, cancellation, unfinished, and mean completion and component pickup waits restricted to integrated orders; null when no integrated orders exist",
+                "experiment_customer_lead_time": "mean from food request to completion of every expected order for completed customer requests",
+                "experiment_driver_completion_rate": "100 * fully completed customer requests / generated customer requests",
                 "time_aggregation": "arithmetic mean over observed order-level values; unobserved values omitted",
                 "delivered_orders": "current DELIVERED status, excludes COMPLETED",
                 "delivered_cumulative": "all delivered events, includes COMPLETED",

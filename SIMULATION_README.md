@@ -30,45 +30,36 @@ terpisah atau penggabungan dua order independen.
 Ubah nilai di `src/simulation_parameters.py` sebelum menjalankan simulasi.
 File tersebut memuat ukuran populasi dan grid, waktu, distribusi durasi dan
 nilai produk, tarif, pajak, biaya, emisi, serta default desain eksperimen.
-`P_INTEGRATION = None` mewajibkan input probabilitas melalui CLI;
-nilai `0.44` saat ini menjadi default CLI.
-Controller eksperimen memerlukan nilai utama lebih besar dari nol karena
-membandingkannya dengan baseline `p=0`. Pola permintaan per jam tetap dibaca
+`P_INTEGRATION = None` mewajibkan input probabilitas melalui CLI standalone;
+nilai `0.44` saat ini menjadi default CLI lama. Controller eksperimen tidak
+memakai probabilitas tersebut karena menggunakan `delivery_mode` eksplisit.
+Pola permintaan per jam tetap dibaca
 dari `DEFAULT_DEMAND_CSV`, sedangkan total order harian diatur oleh
 `DAILY_CUSTOMERS` atau `--daily-customers`. Restart proses Python setelah
 mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 
-### Unified four-factor experiment
+### Eksperimen between-subject 2 x 2 x 2
 
-`src/simulation_experiments.py` runs one unified experiment; it no longer has
-separate `doe` and `sensitivity` modes. Four operational factors are crossed at
-three levels:
+`src/simulation_experiments.py` menyilangkan tiga faktor kategoris:
 
-| Factor | Levels |
+| Faktor | Level |
 |---|---|
-| `daily_customers` | 225, 300, 375 |
-| `num_drivers` | 9, 12, 15 |
-| `num_restaurants` | 38, 50, 62 |
-| `num_stores` | 11, 15, 19 |
+| `delivery_mode` | `separated`, `integrated` |
+| `store_preference` | `near_customer`, `near_restaurant` |
+| `grocery_order_timing` | `immediate`, `delayed` |
 
-This gives 81 food-grocery scenarios (`S001`--`S081`) per replication.
-`p_integration=0.44`, `order_priority=nearest`,
-`store_selection=nearest_restaurant`, `pickup_order=grocery_first`, preparation
-multipliers 1.0, and `max_extra_service_ticks=None` remain fixed. They are
-recorded settings, not experimental factors. Run the complete experiment with:
+Delapan skenario (`S001`--`S008`) dijalankan dengan jumlah replikasi seimbang.
+Setiap run menggunakan seed unik, termasuk antarlevel faktor dan replikasi pada
+skenario yang sama. Jalankan eksperimen dengan:
 
 ```powershell
 python -B src/simulation_experiments.py --replications 30
 ```
 
-Store count is structurally not applicable to food-only service. The controller
-therefore simulates 27 unique food-only baselines (`B001`--`B027`) over Customers,
-Drivers and Restaurants, then links each baseline to the three corresponding
-Store levels. There are 108 unique runs per replication (81 food-grocery + 27
-food-only), or 3,240 runs at 30 replications. For a symmetric presentation, each
-food-only baseline is repeated across its three Store levels in the output table.
-This gives 81 displayed food-only rows per replication without adding simulation
-runs. Scenario IDs encode replication and condition, for example `R01_S001`.
+Dengan R replikasi terdapat 8R run; 30 replikasi menghasilkan 240 run. Jumlah
+Customer, Driver, Restaurant, dan Store ditahan pada nilai referensi 300, 50, 15,
+dan 15. Prioritas order `nearest`, pickup `grocery_first`, dan pengali persiapan
+1,0 juga tetap.
 
 The terminal shows a `tqdm` progress bar: completed
 runs / total runs, elapsed time, estimated remaining time, speed, current
@@ -76,21 +67,11 @@ replication, seed and scenario. It advances after each completed simulation run.
 Progress goes to stderr and the output path is printed on completion. Install dependencies with
 `python -m pip install -r requirements-simulation.txt` if needed.
 
-Each experiment writes three output types, comprising 20 physical CSV files:
-
-- `food-only_results.csv`: 23 columns (`scenario_id`, four factors, 18 KPIs) and
-  81 displayed rows per replication. Values are repeated across Store levels
-  because only 27 food-only controls are simulated.
-- `integration_results.csv`: the same 23-column layout and 81 rows per
-  replication.
-- Eighteen `paired_results_{metric}.csv` files: one file per KPI, each with
-  `scenario_id`, four factors, `food_only`, `integration`, and
-  `difference = integration - food_only` (eight columns; 81 rows per
-  replication). Food-only and difference are blank for Store-specific KPIs.
-
-The controller contains no statistical-analysis code. ANOVA, significance tests,
-confidence intervals and effect sizes are intentionally performed later from the
-CSV outputs.
+Setiap eksperimen menulis `experiment_results.csv` dengan 14 kolom yang telah
+ditetapkan dan `metadata.json`. CSV mempunyai satu baris per run; metadata
+menyimpan seed setiap kombinasi `scenario_id`--`replication_id`. Tidak ada file
+paired atau kolom difference karena unit eksperimen independen. Controller tidak
+melakukan ANOVA atau uji statistik.
 
 The definitions and missing-parameter rules are in [the KPI catalog](note/experiment_kpi_groups.md).
 The engine's optional added-time eligibility measure is the integrated Manhattan
@@ -113,17 +94,9 @@ The experiment controller no longer accepts `--store-selection`,
 supports these options, `uniform`/nearest Store selection, and `highest_value`
 priority.
 
-The controller tables contain separate food-only, integration and per-metric
-paired outcomes. Shared scenarios and matched food-only controls are simulated
-under the same replication seed. The controller does not write statistical
-results, scenario files, detailed engine exports, logs, or manifests.
-
-Additional metrics include cancellation rate, unfinished-order rate, driver
-utilization and daily profit per driver. The primary productivity metric is
-`service_units_per_driver_hour`: one completed food component plus one completed
-grocery component, divided by Drivers and elapsed hours. Food and grocery are
-equal, unweighted service units. Read conditional time means with
-completion rate and observation counts.
+Separated membuat dua order untuk Customer yang sama; integrated membuat satu
+order dua komponen. `delayed` melepas grocery 10 menit setelah food. Definisi
+sembilan variabel dependen dan aturan agregasinya tersedia pada katalog KPI.
 
 Keduanya menerima `--seed` (default 42), `--demand-csv`, dan `--output-dir`.
 Lokasi CSV default ditentukan relatif terhadap proyek, bukan working directory.
@@ -131,7 +104,7 @@ Kolom yang digunakan adalah `hour` dan `avg_demand`; bobot dirata-ratakan per ja
 melintasi seluruh baris hari, kemudian dinormalisasi. CSV default berisi tujuh hari.
 
 The engine and visualizer accept `--daily-customers` (default 300),
-`--num-drivers` (default 12), `--num-restaurants` (default 50), and
+`--num-drivers` (default 50), `--num-restaurants` (default 15), and
 `--num-stores` (default 15), all positive integers. Grid size 50x50,
 23-minute timeout and 1440-tick horizon remain fixed.
 Use the experiment controller for batch runs.
@@ -178,9 +151,10 @@ jika isi CSV telah berubah, agar hasil pengulangan tetap dapat direproduksi.
 
 ## Hasil dan arti metrik
 
-CSV eksperimen memakai dua kategori: **produktivitas** (waktu, finansial dan
-kualitas Customer, Driver, Restaurant, Store, Platform) serta **emisi**.
-Daftar 18 kolom KPI dan definisi penyebut ada di
+CSV eksperimen aktif memuat sembilan variabel dependen waktu, finansial, tingkat
+penyelesaian, dan emisi untuk Customer, Driver, Restaurant, Store, Platform, dan
+lingkungan.
+Daftar kolom dan definisi penyebut ada di
 [note/experiment_kpi_groups.md](note/experiment_kpi_groups.md).
 Engine juga menyimpan KPI diagnostik untuk visualizer dan ekspor standalone berikut.
 
@@ -199,23 +173,19 @@ dengan akhiran `_reset_1`, `_reset_2`, dan seterusnya.
 | `summary.json` | Rekap akhir/parsial termasuk agregat KPI pembatalan restaurant/store |
 | `metadata.json` | Konfigurasi, seed, versi library, hash input/PDF, kebijakan dan jadwal demand |
 
-Satu hari menghasilkan 1440 record KPI, dengan label tick 0 sampai 1439, serta
-300 record order. Customer yang sudah `COMPLETED` atau `CANCELLED` dikeluarkan
-dari grid, tetapi riwayat order dan komponen tetap tersimpan. Merchant permanen
+Satu hari menghasilkan 1440 record KPI, dengan label tick 0 sampai 1439.
+Standalone lama menghasilkan 300 order; eksperimen separated menghasilkan dua
+order per Customer, sedangkan integrated menghasilkan satu. Customer dikeluarkan
+dari grid setelah seluruh order yang diharapkan mencapai `COMPLETED` atau
+`CANCELLED`, tetapi riwayat order dan komponen tetap tersimpan. Merchant permanen
 tidak dihapus setelah pickup.
 
-Kontrak CSV eksperimen aktif adalah 17 KPI produktivitas dan 1 KPI emisi,
-bukan throughput/profit/intensitas stakeholder pada kontrak terdahulu.
-Handover berlangsung seketika (0 menit jika ada observasi); matching time
-Platform sama dengan search time Customer. Completion/cancellation pada baris
-Driver memakai seluruh order dibuat sebagai penyebut karena pembatalan terjadi
-sebelum assignment. Detail rata-rata dan total mengikuti katalog KPI.
-
-Satu kolom `total_emission_g_co2` menjumlahkan seluruh perpindahan aktual Driver
-sepanjang run x 30 gram CO2/perpindahan (60 g CO2/km), termasuk perjalanan pesanan
-yang belum selesai. Emisi saat idle atau menunggu merchant tidak dihitung.
-Nilai total numerik, nol bila tidak ada perjalanan; tidak bergantung pada biaya BBM.
-`FUEL_COST_PER_KM_RP` memakai proxy Rp400/km dari asumsi biaya perjalanan Rp200/perpindahan. Seluruh indikator Store kosong pada food-only; pada food-grocery, revenue Store nol bila belum ada transaksi.
+Kontrak aktif adalah tiga faktor nominal dan sembilan outcome scale.
+`driver_completion_rate` memakai kebutuhan Customer sebagai penyebut: kedua order
+separated harus selesai, sedangkan order integrated harus selesai. Tiga outcome
+waktu adalah mean observasi yang memenuhi definisi; revenue dan profit adalah
+total per run. `FUEL_COST_PER_KM_RP` memakai proxy Rp400/km dari asumsi biaya
+perjalanan Rp200/perpindahan.
 
 Definisi diagnostik standalone berikut tetap berlaku:
 

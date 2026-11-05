@@ -14,16 +14,20 @@ DEFAULT_DEMAND_CSV = ROOT / "dataset" / "food_hourly_demand_profile.csv"
 # Environment, population, and time (one tick is one minute).
 GRID_WIDTH = 50
 GRID_HEIGHT = 50
-# Reference scenario: 300 daily food orders; fleet and restaurant counts are
-# provisional ratios scaled from Meituan order, courier, and merchant records.
+# Active controlled population: 300 paired food-grocery customer needs.  The
+# 50-Driver fleet is a capacity-constrained experimental setting (600 separated
+# operational orders / 50 = 12 orders per Driver).  Equal Restaurant/Store
+# counts give both component streams 300 / 15 = 20 orders per Merchant; this is
+# close to the Meituan food benchmark of 18.18 orders per Restaurant-day.
 DAILY_CUSTOMERS = 300
-NUM_DRIVERS = 12
-NUM_RESTAURANTS = 50
+NUM_DRIVERS = 50
+NUM_RESTAURANTS = 15
 # No grocery-store count is available from the food-delivery records.
 NUM_STORES = 15
 HORIZON = 1440
 TICKS_PER_HOUR = 60
 TIMEOUT = 23
+GROCERY_DELAY_TICKS = 10
 DEFAULT_SEED = 42
 # Reference integration probability: average obtained from the primary survey.
 P_INTEGRATION: float | None = 0.44
@@ -69,7 +73,7 @@ DRIVER_DELIVERY_FEE_SHARE = Decimal("1") - DRIVER_PLATFORM_SHARE
 # proceeds (item value plus modeled tax). It is not an official Grab tariff.
 MERCHANT_PLATFORM_SHARE = Decimal("0.1781025272727272727272727273")
 
-# Unified experiment defaults; order priority is fixed by the controller.
+# Between-subject 2 x 2 x 2 experiment defaults.
 DEFAULT_REPLICATIONS = 30
 POLICY_ORDER_PRIORITY_LEVELS = ("nearest", "oldest")
 POLICY_FIXED_STORE_SELECTION = "nearest_restaurant"

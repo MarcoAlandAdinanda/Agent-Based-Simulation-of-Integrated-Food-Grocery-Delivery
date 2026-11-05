@@ -103,7 +103,7 @@ class DemandTests(unittest.TestCase):
     def test_baseline_populations_and_no_order_agents(self):
         model = fixture_model(1)
         self.assertEqual((model.grid.width, model.grid.height, model.grid.torus), (50, 50, False))
-        self.assertEqual((len(model.drivers), len(model.restaurants), len(model.stores)), (12, 50, 15))
+        self.assertEqual((len(model.drivers), len(model.restaurants), len(model.stores)), (50, 15, 15))
         initial = len(model.agents)
         order = fixture_order(model)
         self.assertEqual(len(model.agents), initial + 1)
@@ -718,7 +718,7 @@ class FullRunAndExportTests(unittest.TestCase):
         self.assertEqual(summary["merchant_revenue"], sum(c.settled_revenue for o in model.orders.values() for c in o.components))
         self.assertEqual(summary["settled_customer_payment"], summary["driver_revenue"] + summary["merchant_revenue"] + summary["platform_revenue"])
         self.assertEqual(summary["driver_profit"], summary["driver_revenue"] - summary["driver_operating_cost"])
-        self.assertEqual((len(model.restaurants), len(model.stores)), (50, 15))
+        self.assertEqual((len(model.restaurants), len(model.stores)), (15, 15))
         self.assertTrue(all(m.pos is not None for m in model.merchants_by_id.values()))
         self.assertTrue(0 <= summary["driver_utilization"] <= 1)
         completed_integrated = sum(
@@ -801,7 +801,9 @@ class FullRunAndExportTests(unittest.TestCase):
                                                    "pickup_order": "grocery_first",
                                                    "max_extra_service_ticks": None,
                                                    "order_priority": "nearest",
-                                                   "fuel_cost_per_km_rp": "4.0E+2"})
+                                                   "fuel_cost_per_km_rp": "4.0E+2",
+                                                   "delivery_mode": None,
+                                                   "grocery_order_timing": "immediate"})
             self.assertEqual(len(metadata["demand_input"]["sha256"]), 64)
             self.assertEqual(metadata["policies"]["replications"], 1)
             with self.assertRaises(FileExistsError):

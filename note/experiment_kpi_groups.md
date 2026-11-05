@@ -1,78 +1,131 @@
-# KPI output eksperimen: produktivitas dan emisi
+# Kontrak output eksperimen 2 x 2 x 2
 
-`src/simulation_experiments.py` menghasilkan tiga jenis output atau 20 file CSV
-fisik dari satu eksperimen faktorial terpadu. Kontrak ini menggantikan 25 KPI
-stakeholder sebelumnya; CSV hasil lama tidak diubah atau dihitung ulang.
+`src/simulation_experiments.py` menjalankan eksperimen faktorial penuh
+*between-subject*. Setiap run menggunakan seed unik dan menghasilkan satu baris
+pada `experiment_results.csv`. Tidak ada pasangan antarkondisi, file
+`paired_results_*`, atau kolom selisih.
 
-- `food-only_results.csv`: **23 kolom** = `scenario_id`, empat faktor, dan 18 KPI.
-  Terdapat 81 baris per replikasi. Hanya 27 baseline food-only yang disimulasikan;
-  setiap hasil ditulis ulang pada tiga level Store untuk menyelaraskan tabel.
-- `integration_results.csv`: struktur **23 kolom** yang sama dan 81 baris per
-  replikasi.
-- Delapan belas `paired_results_{nama_metric}.csv`: masing-masing **8 kolom** =
-  `scenario_id`, empat faktor, `food_only`, `integration`, dan `difference`.
-  Setiap file berisi 81 baris per replikasi. Store KPI mempunyai `food_only` dan
-  `difference` kosong karena tidak berlaku pada layanan food-only.
-- Tidak ada output maupun kode ANOVA/uji statistik pada controller simulasi.
-  Analisis statistik dilakukan terpisah menggunakan CSV tersebut.
-- Empat faktor adalah `daily_customers` 225/300/375, `num_drivers` 9/12/15,
-  `num_restaurants` 38/50/62, dan `num_stores` 11/15/19. `p_integration=0.44`
-  pada food-grocery; `order_priority=nearest`, Store terdekat Restaurant,
-  grocery-first, dan tanpa batas tambahan rute ditahan tetap.
-- ID output menggabungkan replikasi dan kondisi, misalnya `R01_S001`.
-  `S001`--`S081` menandai kondisi faktorial; pemetaan internal memakai 27
-  baseline food-only unik tanpa menambah kolom pada CSV.
-- Nilai uang menggunakan Decimal rupiah tanpa pembulatan; waktu menit; persentase 0-100; nilai tidak teramati/parameter belum tersedia ditulis kosong, bukan nol.
+## Faktor
 
-## Produktivitas (17 KPI)
+| Faktor | Level |
+|---|---|
+| `delivery_mode` | `separated`, `integrated` |
+| `store_preference` | `near_customer`, `near_restaurant` |
+| `grocery_order_timing` | `immediate`, `delayed` |
 
-Kategori produktivitas mencakup waktu, finansial dan kualitas sesuai tabel penelitian.
-Nilai waktu adalah rata-rata observasi, bukan jumlah waktu seluruh armada.
-Total pendapatan dan biaya BBM adalah total seluruh agen selama run.
+Delapan kombinasi diberi ID `S001` sampai `S008`. `replication_id` berbentuk
+`R001`, `R002`, dan seterusnya dalam setiap skenario. Dengan R replikasi,
+output memiliki tepat 8R baris.
 
-| Aktor | Waktu | Finansial | Kualitas |
-|---|---|---|---|
-| Customer | `customer_lead_time_minutes`; `customer_search_time_minutes` | `customer_total_price_rp`; `customer_delivery_fee_rp` | |
-| Driver | `driver_idle_time_minutes`; `driver_travel_time_minutes`; `driver_merchant_wait_time_minutes` | `driver_total_revenue_rp`; `driver_fuel_cost_rp` | `driver_completion_rate_pct`; `driver_cancellation_rate_pct` |
-| Restaurant | `restaurant_handover_time_minutes` | `restaurant_total_revenue_rp` | |
-| Store | `store_handover_time_minutes` | `store_total_revenue_rp` | |
-| Platform | `platform_matching_time_minutes` | `platform_revenue_rp` | |
+- `separated`: Customer yang sama membuat satu order food dan satu order
+  grocery. Keduanya dicocokkan, dikirim, ditagihkan, dan diselesaikan secara
+  independen serta dapat ditangani Driver berbeda.
+- `integrated`: satu Customer membuat satu order dengan komponen food dan
+  grocery; satu Driver mengambil keduanya dalam satu rangkaian perjalanan.
+- `immediate`: grocery dipesan pada tick yang sama dengan food.
+- `delayed`: grocery dipesan 10 tick (10 menit) setelah food. Pada integrated,
+  persiapan food mulai pada waktu food dipesan, persiapan grocery mulai 10 menit
+  kemudian, dan order baru tersedia untuk matching setelah grocery dipesan.
+- `near_customer`: Store berjarak Manhattan minimum ke Customer.
+- `near_restaurant`: Store berjarak Manhattan minimum ke Restaurant.
+  ID/index Store terendah memecahkan jarak seri.
 
-### Definisi dan batas observasi
+## Kolom CSV
 
-- Lead time: rata-rata `completed_tick - created_tick` pada order COMPLETED, termasuk acknowledgement Customer. Order batal/belum selesai dikecualikan.
-- Search time Customer dan matching time Platform: rata-rata `assigned_tick - created_tick` pada order yang mendapat driver. Kedua kolom sama karena model tidak memiliki tahap matching terpisah. Ini waktu simulasi, bukan waktu komputasi algoritma. Order tanpa assignment dikecualikan.
-- Total price: rata-rata jumlah nilai produk food dan grocery per order COMPLETED, sebelum pajak dan ongkir. Delivery fee: rata-rata ongkir order COMPLETED. Bukan total pembayaran Customer termasuk pajak.
-- Idle time: rata-rata episode ketersediaan Driver yang berakhir dengan assignment. Episode awal mulai tick 0; setelah delivery mulai tick berikutnya. Episode belum berakhir pada akhir horizon dikecualikan.
-- Travel time: rata-rata jumlah aktivasi state perjalanan FOOD_TRAVEL, GROCERY_TRAVEL dan DELIVER per order yang telah DELIVERED/COMPLETED. Termasuk aktivasi perjalanan tanpa perpindahan ketika driver sudah berada di tujuan; tidak termasuk claim atau transisi pickup. Order yang belum sampai Customer dikecualikan.
-- Merchant wait time: rata-rata total aktivasi menunggu persiapan/handover food + grocery per order yang telah DELIVERED/COMPLETED. Jadi integrated menjumlah kedua kunjungan. Bukan waktu dari barang siap hingga Driver tiba.
-- Handover time Restaurant/Store: **0 menit** bila ada komponen diserahkan, kosong bila belum ada. Engine menyerahkan barang seketika saat guard terpenuhi; belum ada proses serah-terima berdurasi. Jangan menyamakannya dengan waktu menunggu merchant atau barang siap.
-- Total revenue Driver/Restaurant/Store/Platform: jumlah pemasukan yang benar-benar diposting saat settlement COMPLETED. Platform tetap memakai residual pembayaran setelah bagian Driver dan Merchant sesuai mekanisme yang ada.
-- Fuel cost: seluruh kilometer aktual armada (termasuk order belum selesai) x `FUEL_COST_PER_KM_RP`. Default memakai proxy biaya perjalanan yang sudah ada: Rp200/perpindahan atau Rp400/km (`COST_PER_STEP / KM_PER_STEP`). Ini asumsi biaya BBM model, bukan hasil pengukuran konsumsi kendaraan. Tidak menghitung biaya saat diam dan tidak menambahkan biaya kedua pada settlement/profit.
-- Completion/cancellation rate pada baris Driver: jumlah order COMPLETED/CANCELLED dibagi seluruh order dibuat x 100. Ini ukuran hasil layanan armada, bukan probabilitas keberhasilan setelah assignment. Pembatalan model saat ini terjadi sebelum assignment; memakai assigned orders sebagai penyebut cancellation akan menyesatkan. Sisa persentase adalah order belum selesai, sehingga kedua rate tidak harus berjumlah 100.
-- Food-only (p_integration=0): seluruh indikator Store kosong/null karena layanan grocery tidak berlaku. Pada food-grocery, revenue Store tetap numerik (nol bila belum ada transaksi) dan handover kosong bila belum ada penyerahan, atau nol menit bila ada penyerahan seketika.
+Urutan 14 kolom bersifat tetap:
 
-## Emisi (1 KPI)
+```text
+scenario_id
+replication_id
+delivery_mode
+store_preference
+grocery_order_timing
+customer_lead_time
+driver_idle_time
+driver_merchant_wait_duration
+driver_profit
+restaurant_revenue
+store_revenue
+platform_revenue
+driver_completion_rate
+total_emission_g_co2
+```
 
-Satu-satunya kolom emisi adalah `total_emission_g_co2`: **total gram CO2 seluruh
-Driver sejak awal sampai akhir run**, tanpa pembagian per km, order atau Driver.
+Lima kolom pertama nominal; sembilan kolom terakhir numerik (*scale*). Waktu
+memakai menit, nilai finansial memakai rupiah tanpa simbol/pemisah ribuan, dan
+completion rate memakai skala 0--100. Emisi memakai gram CO2. Nilai yang tidak
+teramati ditulis kosong, bukan nol.
 
-Total emission = seluruh perpindahan aktual armada x EMISSION_PER_STEP.
+## Definisi variabel dependen
 
-Faktor perjalanan adalah 30 gram CO2 per perpindahan (0,5 km), setara 60 g CO2/km.
-Penjumlahan mencakup seluruh Driver dan seluruh perjalanan dari awal hingga akhir
-run: menuju pickup pertama, antar-merchant, menuju Customer, termasuk perjalanan
-pesanan yang belum selesai pada akhir horizon. Tidak dibagi jumlah Driver/order/km.
+Semua nilai adalah agregat satu run.
 
-Emisi saat idle atau menunggu merchant tidak dihitung. Waktu tunggu tetap dicatat
-sebagai indikator produktivitas. Total emission selalu numerik: nol bila tidak ada
-perpindahan, positif bila ada perjalanan. Tidak bergantung pada parameter biaya BBM.
-Kolom ini sama dengan `emission_units` pada diagnostik engine (gram CO2).
-CSV hasil lama tidak ditulis ulang; jalankan ulang untuk memperoleh nilai terbaru.
+### `customer_lead_time`
 
-Parameter biaya BBM ada di `src/simulation_parameters.py`; `SimulationConfig`
-menerima `fuel_cost_per_km_rp` untuk run programatis. Nilai harus finite dan
-nonnegatif atau None. Metadata standalone merekam parameter ini. Parameter, asumsi
-mesin menyala, dan perhitungan emisi idling sudah dihapus dari kode aktif.
-KPI diagnostik engine tetap tersedia untuk visualizer/ekspor standalone;
-hanya 18 KPI di atas masuk CSV eksperimen. Arsip analisis lama memakai kontrak lamanya.
+Rata-rata waktu dari pembuatan order food sampai seluruh kebutuhan Customer
+selesai, hanya pada kebutuhan yang selesai lengkap.
+
+- separated: `max(food.completed_tick, grocery.completed_tick) - food.created_tick`;
+- integrated: `integrated.completed_tick - food.created_tick`.
+
+Jeda 10 menit pada level `delayed` termasuk dalam pengalaman tunggu Customer.
+
+### `driver_idle_time`
+
+Rata-rata episode idle yang selesai di antara dua penugasan Driver. Idle awal
+sebelum penugasan pertama dan idle tersensor pada akhir horizon tidak masuk
+rata-rata.
+
+### `driver_merchant_wait_duration`
+
+Untuk setiap kebutuhan Customer selesai, waktu tunggu pickup food dan grocery
+dijumlahkan; nilai output adalah rata-rata total tersebut antarkebutuhan selesai.
+Pada separated waktu dapat berasal dari dua Driver, sedangkan pada integrated
+berasal dari satu Driver.
+
+### `driver_profit`
+
+Total revenue seluruh Driver dikurangi total biaya perjalanan aktual armada.
+Biaya menggunakan `FUEL_COST_PER_KM_RP`; nilai dapat negatif.
+
+### `restaurant_revenue`, `store_revenue`, `platform_revenue`
+
+Total revenue yang benar-benar diposting saat settlement order `COMPLETED` untuk
+seluruh Restaurant, seluruh Store, dan Platform. Separated mempunyai dua order
+dan dua settlement potensial per Customer; integrated mempunyai satu order dan
+satu settlement.
+
+### `driver_completion_rate`
+
+Persentase kebutuhan Customer yang selesai lengkap:
+
+```text
+100 * completed_customer_requests / daily_customers
+```
+
+Separated selesai hanya jika order food dan grocery sama-sama `COMPLETED`.
+Integrated selesai jika order gabungan `COMPLETED`. Penyebut berbasis kebutuhan
+Customer agar unit perbandingan konsisten walaupun separated mempunyai dua order
+operasional.
+
+### `total_emission_g_co2`
+
+Total emisi seluruh Driver sepanjang satu run:
+
+```text
+total fleet movements * 30 gram CO2 per movement
+```
+
+Satu perpindahan grid merepresentasikan 0,5 km dan faktor skenario adalah
+60 gram CO2/km. Perhitungan mencakup perjalanan order selesai maupun belum
+selesai pada akhir horizon. Idle dan menunggu merchant tidak menambah emisi.
+
+## Seed dan metadata
+
+Setiap run, termasuk replikasi dalam skenario yang sama, menggunakan seed unik.
+Seed tidak ditambahkan ke CSV utama agar kontrak 14 kolom tetap utuh. Pemetaan
+`(scenario_id, replication_id)` ke seed, level faktor, parameter tetap, dan
+urutan kolom disimpan di `metadata.json` pada direktori output yang sama.
+
+Output eksperimen terdahulu tidak dihitung ulang dan tetap harus dibaca dengan
+kontrak yang berlaku ketika output tersebut dibuat.

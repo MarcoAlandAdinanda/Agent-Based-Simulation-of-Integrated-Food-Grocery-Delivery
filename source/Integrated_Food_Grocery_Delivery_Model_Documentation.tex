@@ -8,7 +8,7 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,shapes.geometric,positioning,calc}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan baseline and unified four-factor experiment, 1 November 2026}}
+\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan baseline and between-subject 2x2x2 experiment, 5 November 2026}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{5pt}
 \setlength{\tabcolsep}{5pt}
@@ -51,8 +51,8 @@ $z$ & Seed active in the model. & Default 42; nonnegative integer.\\
 $T,t$ & Horizon and domain tick. & $T=1440$; $t=0,\ldots,1439$; 1 tick = 1 minute.\\
 $\tau$ & Unassigned-order timeout. & 23 ticks; evaluated before matching.\\
 $E$ & Spatial environment. & Non-toroidal $50\times50$ Mesa MultiGrid.\\
-$\mathcal D$ & Set of Driver agents. & $|\mathcal D|=M$; reference $M_0=12$.\\
-$\mathcal R$ & Set of Restaurant agents. & $|\mathcal R|=50$.\\
+$\mathcal D$ & Set of Driver agents. & $|\mathcal D|=M$; reference $M_0=50$.\\
+$\mathcal R$ & Set of Restaurant agents. & $|\mathcal R|=15$.\\
 $\mathcal G$ & Set of Store agents. & $|\mathcal G|=15$.\\
 $c,o$ & Customer and its unique Order. & $Q$ Customers/day; reference $Q_0=300$; one food-containing order each.\\
 $I_o,p_I$ & Integration indicator and probability. & $I_o\sim\mathrm{Bernoulli}(p_I)$; $p_I\in[0,1]$; current CLI default $0.44$.\\
@@ -80,7 +80,7 @@ This algorithm describes one model invocation. The separate \controller{} execut
 \begin{longtable}{@{}r P{158mm}@{}}
 \toprule Line & Procedure\\\midrule\endfirsthead
 \toprule Line & Algorithm 1 (continued)\\\midrule\endhead
-\al{0}{\textbf{Input:} $p_I$ (current default 0.44), seed $z$ (default 42), demand CSV, $Q$ (default 300), $M$ (default 12).}
+\al{0}{\textbf{Input:} $p_I$ (current default 0.44), seed $z$ (default 42), demand CSV, $Q$ (default 300), $M$ (default 50).}
 \al{0}{Validate configuration; initialize model RNG using $z$ and non-toroidal MultiGrid.}
 \al{0}{Initialize and uniformly place Drivers, then Restaurants, then Stores.}
 \al{0}{Initialize empty Customer, order-history, active-order and KPI collections.}
@@ -187,8 +187,8 @@ The environment is a non-toroidal $50\times50$ \code{MultiGrid}, with coordinate
 \subsection{Agent Population}
 \begin{center}\begin{tabular}{P{27mm}P{23mm}P{108mm}}
 \toprule Agent & Reference count & Lifecycle / composition\\\midrule
-Driver & $M_0=12$ & Configurable positive integer $M$; permanent for the full horizon; one operational order at a time.\\
-Restaurant & 50 & Permanent and stationary.\\
+Driver & $M_0=50$ & Configurable positive integer $M$; permanent for the full horizon; one operational order at a time.\\
+Restaurant & 15 & Permanent and stationary.\\
 Store & 15 & Permanent and stationary; count is an explicit modeling assumption because the food-delivery records do not supply it.\\
 Customer & $Q_0=300$/day & Configurable positive integer $Q$; generated dynamically; exits after \st{COMPLETED} or \st{CANCELLED}.\\\bottomrule
 \end{tabular}\end{center}
@@ -209,7 +209,7 @@ Allocate $Qq_h$ using floors and the largest-remainder method; equal remainders 
 \subsection{Food-Only and Integrated Orders}
 Each Customer creates exactly one Order, containing food and optionally grocery:
 \[I_o\sim\mathrm{Bernoulli}(p_I),\qquad p_I\in[0,1].\]
-The current centralized default is $p_I=0.44$; setting it to \code{None} makes the CLI input mandatory. The value is an experiment setting rather than an empirically calibrated estimate. $p_I=0$ creates only food-only orders; $p_I=1$ creates only integrated orders. A Restaurant is selected uniformly from all 50 Restaurants. For integrated orders, the standalone/default rule selects a Store using the pre-drawn uniform index. Controller conditions can instead select the Store nearest to the Restaurant or nearest to the Customer using Manhattan distance with stable Store-order tie breaking. Selection does not model capacity, inventory, acceptance or price choice.
+The current centralized default is $p_I=0.44$; setting it to \code{None} makes the CLI input mandatory. The value is an experiment setting rather than an empirically calibrated estimate. $p_I=0$ creates only food-only orders; $p_I=1$ creates only integrated orders. A Restaurant is selected uniformly from all 15 Restaurants. For integrated orders, the standalone/default rule selects a Store using the pre-drawn uniform index. Controller conditions can instead select the Store nearest to the Restaurant or nearest to the Customer using Manhattan distance with stable Store-order tie breaking. Selection does not model capacity, inventory, acceptance or price choice.
 In controller runs, a fixed uniform variate $U_o$ is stored for each potential order and $I_o(p_I)=\mathbf 1\{U_o<p_I\}$. Potential Store and grocery attributes are pre-drawn for pairing, but are not instantiated as demand, components, revenue or travel when $I_o=0$. The $p_I=0$ condition therefore contains no independent grocery orders.
 \[
 \begin{aligned}
@@ -555,9 +555,9 @@ With an explicit output directory, reset runs use sibling names \code{<name>_res
 \subsection{Python Interface}
 \begin{center}\begin{tabular}{P{67mm}P{91mm}}
 \toprule Entry point & Contract\\\midrule
-\code{SimulationConfig(p_integration, seed=42, demand_csv=DEFAULT_DEMAND_CSV, daily_customers=300, num_drivers=12, num_restaurants=50, num_stores=15)} & Frozen dataclass. Probability finite real in [0,1], excluding booleans. Seed nonnegative integer, excluding booleans. Population counts are positive integers, excluding booleans. CSV path expanded and resolved.\\
+\code{SimulationConfig(p_integration, seed=42, demand_csv=DEFAULT_DEMAND_CSV, daily_customers=300, num_drivers=50, num_restaurants=15, num_stores=15)} & Frozen dataclass. Probability finite real in [0,1], excluding booleans. Seed nonnegative integer, excluding booleans. Population counts are positive integers, excluding booleans. CSV path expanded and resolved.\\
 \code{IntegratedDeliveryModel(config, scenario=None)} & Constructs agents, schedule and provenance; no domain tick executed. Optional scenario supplies a shared exogenous day; the standalone call uses its model RNG. Reads CSV and, if available, PDF bytes.\\
-\code{build_experiment_scenario(seed, demand_csv, daily_customers=300, num_drivers=12, num_restaurants=50, num_stores=15)} & Creates one pre-drawn day with potential food/grocery inputs and 1440 Driver permutations.\\
+\code{build_experiment_scenario(seed, demand_csv, daily_customers=300, num_drivers=50, num_restaurants=15, num_stores=15)} & Creates one pre-drawn day with potential food/grocery inputs and 1440 Driver permutations.\\
 \code{model.step()} & Executes one tick; no-op after horizon. Returns no summary.\\
 \code{model.run()} & Continues from current state to horizon and returns summary dictionary. Does not export.\\
 \code{model.summary()} & Current cumulative KPI dictionary plus FINISHED/PARTIAL state and horizon; does not advance.\\
@@ -633,10 +633,10 @@ The technical field families below describe storage and calculation rather than 
 \toprule Family & Fields / interpretation\\\midrule\endfirsthead
 \toprule Family & Fields / interpretation (continued)\\\midrule\endhead
 Clocks & \code{tick}, \code{elapsed_ticks}; summary before the first tick has null tick and zero elapsed ticks.\\
-Order counts & \code{generated_orders}, \code{food_only_orders}, \code{integrated_orders}; \code{available_orders}, \code{assigned_orders}, \code{delivered_orders}, \code{completed_orders}, \code{cancelled_orders}; \code{delivered_cumulative}, \code{active_orders}, \code{active_customers}.\\
+Order counts & \code{generated_orders}, \code{food_only_orders}, \code{grocery_only_orders}, \code{integrated_orders}; \code{available_orders}, \code{assigned_orders}, \code{delivered_orders}, \code{completed_orders}, \code{cancelled_orders}; \code{delivered_cumulative}, \code{active_orders}, \code{active_customers}.\\
 Productivity & \code{completed_food_service_units}, \code{completed_grocery_service_units}, \code{completed_service_units}; \code{service_units_per_driver_hour}, \code{service_units_per_busy_driver_hour}, and \code{service_units_per_km}. One completed food and one completed grocery component are equal, unweighted units.\\
 Emission & \code{emission_units} is total model emission; \code{emission_intensity_per_service_unit} divides it by completed service units and is null when none are complete. Units are not calibrated CO2e.\\
-Food protection & \code{food_completion_rate}, \code{food_cancellation_rate}, \code{food_unfinished_rate}; mean food completion, mean food pickup wait, and mean food post-pickup delivery time. All generated orders contain food.\\
+Food protection & \code{food_completion_rate}, \code{food_cancellation_rate}, \code{food_unfinished_rate}; mean food completion, mean food pickup wait, and mean food post-pickup delivery time. These diagnostics cover orders containing a food component.\\
 Integrated experience & Completion, cancellation and unfinished rates restricted to integrated orders; mean integrated completion and mean food and grocery pickup waits. Values are null when no integrated orders exist.\\
 Travel / finance & \code{movement_count}, \code{travel_distance_km}, \code{driver_operating_cost}, \code{emission_units}, \code{driver_revenue}, \code{restaurant_revenue}, \code{store_revenue}, \code{merchant_revenue}, \code{platform_revenue}, \code{driver_profit}, \code{settled_customer_payment}.\\
 Driver activity & \code{driver_busy_ticks}, \code{driver_utilization}, \code{driver_activation_order} (comma-separated ID string); \code{drivers_<state>} for all six lowercase Driver state names.\\
@@ -657,13 +657,61 @@ Money is Decimal text in CSV and a JSON string. Missing observations are CSV bla
 Default destinations use UTC timestamp plus a UUID fragment under the project output directory. A supplied destination must be new or empty; existing results are never intentionally overwritten. Seven files are written sequentially, so an I/O failure can leave a partial directory (review finding R1). Export does not advance the model or consume its RNG.
 
 \subsection{Schema and Provenance}
-Standalone \code{metadata.json} declares \code{schema_version: 7}; experiment-scenario runs declare version 8 and include \code{experiment_scenario} seed and hashes, plus the shared-random-input policy. Version 7/8 adds the two-dimensional service-level fields to the productivity and emission measures from the preceding schema; older exports are not migrated or rewritten. Both retain PREPARING-only Merchant cancellation KPIs without payment postings. Compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. The daily-count, Driver-count, Restaurant-count and Store-count flags extend the standalone CLI. Metadata config includes all four values, and the historical baseline object records the actual run population. The historical F1--F6 manifest declared \code{experiment_schema_version: 14}; the current main controller writes 20 CSV files in three output types.
+Standalone \code{metadata.json} declares \code{schema_version: 7}; experiment-scenario runs declare version 8 and include \code{experiment_scenario} seed and hashes. Older exports are not migrated or rewritten. Both retain PREPARING-only Merchant cancellation KPIs without payment postings. Compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. Metadata config includes population, \code{delivery_mode}, and \code{grocery_order_timing}. The active controller writes one 14-column CSV and one metadata JSON; historical manifests and multi-file CSV contracts retain their original meanings.
 
 Demand provenance includes resolved path, SHA-256 of exact bytes, column mapping, aggregation, normalized weights, hourly allocation and minute schedule. PDF provenance includes path and SHA-256 captured at model construction, or null if the file was absent. Export records Python and installed library versions and an export timestamp. No engine/visualizer source hash is included in simulation metadata; Appendix~\ref{sec:validation} separately identifies reviewed source bytes.
 
 Reproduction requires the same implementation, configuration, input bytes and compatible dependency behavior. With these held fixed, engine history and visualized playback match; timestamp, unique destination name and absolute paths are not simulation outcomes. A PDF rebuild changes its byte hash without changing the engine, so subsequent metadata can differ even if simulation history does not. The engine does not read model parameters from PDF text.
 
-\section{Paired Experiment Controller}\label{sec:experiments}
+\section{Current Between-Subject Experiment}\label{sec:experiments}
+The active controller implements a balanced $2\times2\times2$ full factorial
+with three categorical factors: \code{delivery_mode} (\code{separated},
+\code{integrated}), \code{store_preference} (\code{near_customer},
+\code{near_restaurant}), and \code{grocery_order_timing} (\code{immediate},
+\code{delayed}). The eight cells are labelled \code{S001}--\code{S008}. Every
+run receives a unique seed, including replications within the same cell, so the
+design is independent rather than paired. With $r$ replications per cell the
+controller performs $8r$ model runs.
+
+In separated mode, the same Customer creates one food order and one grocery
+order. They share Customer/request identity but have distinct order IDs,
+matching, Drivers, routes, charges, statuses, and settlement. In integrated
+mode one order contains both components and one Driver serves both Merchants in
+one delivery. Immediate creates the grocery request at the food-request tick;
+delayed releases it exactly ten one-minute ticks later. An integrated delayed
+order starts food preparation immediately but becomes matchable only after the
+grocery request is released.
+
+Store preference minimizes Manhattan distance from Store to Customer or from
+Store to the selected Restaurant, with the lowest Store index resolving ties.
+Daily Customers, Drivers, Restaurants, and Stores are fixed at 300, 50, 15, and
+15. Separated therefore creates 12 operational orders per Driver, while both
+component streams create 20 orders per Merchant. Order priority is nearest and
+integrated pickup is grocery-first.
+
+The controller writes \path{experiment_results.csv}, one row per run, with the
+following fixed 14-column schema:
+\begin{verbatim}
+scenario_id,replication_id,delivery_mode,store_preference,
+grocery_order_timing,customer_lead_time,driver_idle_time,
+driver_merchant_wait_duration,driver_profit,restaurant_revenue,
+store_revenue,platform_revenue,driver_completion_rate,
+total_emission_g_co2
+\end{verbatim}
+The first five columns are nominal and the remaining nine are scale outcomes.
+Time is in minutes, financial outcomes are rupiah totals where specified, and
+completion rate is 0--100. Total emission is the fleet's actual movements times
+30 grams CO$_2$ per movement. Customer lead time and completion use one complete
+food--grocery need as the common unit: both separated orders must complete,
+whereas the integrated order must complete. \path{metadata.json} records the
+unique seed for each scenario/replication row. The controller performs no
+statistical tests; the intended model is
+\code{Y ~ delivery_mode * store_preference * grocery_order_timing}.
+
+\section{Historical Paired Experiment Controller}
+The remainder of this section documents the superseded paired four-factor
+contract for interpretation of archived outputs only. It is not the active
+controller or CSV schema.
 \subsection{Unified Four-Factor Experiment}\label{sec:policy-doe}
 The controller \path{src/simulation_experiments.py} has one experiment path; it
 does not expose separate DOE and sensitivity modes. It crosses daily demand
@@ -889,7 +937,7 @@ The command is wrapped for readability; enter it on one line or use the shell's 
 The optional \code{--visualize-replication} selects a one-based replication; \code{--visualize-condition} chooses the standard baseline or reference integrated condition, and \code{--interval-ms} controls playback speed. The visualizer title displays the actual daily count and fleet size, and Reset reuses the selected scenario.
 
 \begin{sloppypar}
-The historical F1--F6 controller wrote \path{run_summaries.csv}, \path{paired_differences.csv}, \path{paired_statistics.csv}, \path{emission_statistics.csv}, \path{service_level_statistics.csv}, \path{sensitivity_effects.csv}, saved scenario JSON files and \path{manifest.json}. Those artifacts retain their original definitions. The current main controller writes \path{food-only_results.csv}, \path{integration_results.csv}, and 18 per-metric paired CSV files.
+The historical F1--F6 controller wrote \path{run_summaries.csv}, \path{paired_differences.csv}, \path{paired_statistics.csv}, \path{emission_statistics.csv}, \path{service_level_statistics.csv}, \path{sensitivity_effects.csv}, saved scenario JSON files and \path{manifest.json}. A later historical controller wrote \path{food-only_results.csv}, \path{integration_results.csv}, and 18 per-metric paired CSV files. Those artifacts retain their original definitions; the active controller uses the 14-column contract described above.
 \end{sloppypar}
 
 The manifest records conditions, reference values, run/scenario counts, seeds, scenario paths/hashes, input and code hashes, generator version, metric names, the subject-centric KPI taxonomy and inferential methods. It declares \code{experiment_schema_version: 14}; this version implements the F1--F6 full factorial with matched food-only controls and Index values for the 729 factorial cells. Earlier versions added mean time measures, paired significance tests, KPI subjects and the prior probability/Store-selection sensitivity grid. Engine metadata uses standalone schema 7 and scenario schema 8. Detailed engine exports are under \path{runs/} unless suppressed. A replay is exported separately and does not enter the experiment tables.

@@ -9,7 +9,7 @@ from tests.test_simulation_engine import fixture_model, fixture_order, colocate
 class StakeholderMetricTests(unittest.TestCase):
     def test_productivity_arithmetic_and_separate_emission_units(self):
         from dataclasses import replace
-        from src.simulation_experiments import EXPERIMENT_METRICS
+        from src.simulation_experiments import DEPENDENT_VARIABLES
         model = fixture_model(1)
         model.config = replace(model.config, fuel_cost_per_km_rp=Decimal('150'))
         order = fixture_order(model)
@@ -28,12 +28,20 @@ class StakeholderMetricTests(unittest.TestCase):
             component.handed_over_tick = 12
         model.drivers[0].movement_count = 10
         model.drivers[0].assignment_waits = [0, 10]
+        model.drivers[0].between_order_idle_waits = [10]
         model.drivers[0].revenue = Decimal('9200')
         model.restaurants[0].revenue = Decimal('30000')
         model.stores[0].revenue = Decimal('40000')
         k = model.experiment_metrics()
-        self.assertEqual(set(k), set(EXPERIMENT_METRICS))
-        self.assertEqual(len(k), 18)
+        self.assertTrue(set(DEPENDENT_VARIABLES).issubset(k))
+        self.assertEqual(k['customer_lead_time'], 20)
+        self.assertEqual(k['driver_idle_time'], 10)
+        self.assertEqual(k['driver_merchant_wait_duration'], 8)
+        self.assertEqual(k['driver_profit'], Decimal('8450'))
+        self.assertEqual(k['restaurant_revenue'], Decimal('30000'))
+        self.assertEqual(k['store_revenue'], Decimal('40000'))
+        self.assertEqual(k['platform_revenue'], Decimal('1000.123'))
+        self.assertEqual(k['driver_completion_rate'], 100)
         self.assertEqual(k['customer_lead_time_minutes'], 20)
         self.assertEqual(k['customer_search_time_minutes'], 3)
         self.assertEqual(k['platform_matching_time_minutes'], 3)
@@ -59,6 +67,7 @@ class StakeholderMetricTests(unittest.TestCase):
         self.assertEqual(k['total_emission_g_co2'], 300)
         self.assertEqual(k['driver_merchant_wait_time_minutes'], 8)
         self.assertEqual(k['driver_completion_rate_pct'], 50)
+        self.assertEqual(k['driver_completion_rate'], 50)
 
     def test_missing_factors_zero_factors_and_no_observations(self):
         from dataclasses import replace

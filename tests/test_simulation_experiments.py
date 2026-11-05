@@ -138,65 +138,41 @@ class SharedScenarioTests(unittest.TestCase):
                              model.restaurants[expected].unique_id)
 
 
-    def test_unified_experiment_exports_wide_and_per_metric_tables(self):
-        context = {"daily_customers": (24,), "num_drivers": (2,),
-                   "num_restaurants": (4,), "num_stores": (3,)}
-        reference = {"p_integration": 0.44, "daily_customers": 24, "num_drivers": 2,
-                     "num_restaurants": 4, "num_stores": 3}
-        with tempfile.TemporaryDirectory() as temporary:
-            output_dir = Path(temporary) / "experiment"
-            with patch.object(policy, "CONTEXT", context), \
-                    patch.object(policy, "FACTOR_NAMES", tuple(context)), \
-                    patch.object(policy, "BASELINE_FACTOR_NAMES", tuple(context)[:-1]), \
-                    patch.object(policy, "REF", reference), \
-                    patch.object(IntegratedDeliveryModel, "export_results",
-                                 side_effect=AssertionError("Detailed export must not be called")):
-                policy.main(["--replications", "1", "--seed-start", "42",
-                             "--output-dir", str(output_dir)])
-            expected_files = {"food-only_results.csv", "integration_results.csv"}
-            expected_files.update(
-                f"paired_results_{metric}.csv" for metric in policy.EXPERIMENT_METRICS)
-            self.assertEqual({p.name for p in output_dir.iterdir()}, expected_files)
-            with (output_dir / "food-only_results.csv").open(
-                    newline="", encoding="utf-8") as handle:
-                food_only = list(csv.DictReader(handle))
-            with (output_dir / "integration_results.csv").open(
-                    newline="", encoding="utf-8") as handle:
-                integration = list(csv.DictReader(handle))
-            paired_path = output_dir / "paired_results_total_emission_g_co2.csv"
-            with paired_path.open(newline="", encoding="utf-8") as handle:
-                paired = list(csv.DictReader(handle))
-            self.assertEqual(len(food_only), 1)
-            self.assertEqual(len(integration), 1)
-            self.assertEqual(len(paired), 1)
-            self.assertEqual(len(policy.EXPERIMENT_METRICS), 18)
-            self.assertEqual(list(food_only[0]), list(policy.RESULT_COLUMNS))
-            self.assertEqual(list(integration[0]), list(policy.RESULT_COLUMNS))
-            self.assertEqual(list(paired[0]), list(policy.PAIRED_COLUMNS))
-            self.assertEqual(food_only[0]["scenario_id"], "R01_S001")
-            self.assertEqual(integration[0]["scenario_id"], "R01_S001")
-            scenario = build_experiment_scenario(
-                42, daily_customers=24, num_drivers=2, num_restaurants=4, num_stores=3)
-            for p_integration, row in ((0, food_only[0]),
-                                       (reference["p_integration"], integration[0])):
-                summary = IntegratedDeliveryModel(SimulationConfig(
-                    p_integration, seed=42, daily_customers=24, num_drivers=2,
-                    num_restaurants=4, num_stores=3,
-                    store_selection=policy.FIXED_POLICY["store_selection"],
-                    order_priority=policy.FIXED_ORDER_PRIORITY,
-                    pickup_order=policy.FIXED_POLICY["pickup_order"],
-                    max_extra_service_ticks=None), scenario=scenario).run()
-                self.assertEqual(float(row["driver_fuel_cost_rp"]), float(summary["driver_operating_cost"]))
-                if p_integration == 0:
-                    self.assertEqual(row["store_handover_time_minutes"], "")
-                    self.assertEqual(row["store_total_revenue_rp"], "")
-                self.assertEqual(float(row["total_emission_g_co2"]), float(summary["emission_units"]))
-                self.assertGreater(float(row["total_emission_g_co2"]), 0)
-                for metric, expected in policy._metric_values(summary, 2).items():
-                    if expected is None:
-                        self.assertEqual(row[metric], "")
-                    else:
-                        self.assertAlmostEqual(float(row[metric]), float(expected))
+    def test_explicit_delivery_modes_share_customer_and_respect_timing(self):
+        scenario = build_experiment_scenario(
+            42, daily_customers=24, num_drivers=4, num_restaurants=4, num_stores=3)
+        separated = IntegratedDeliveryModel(SimulationConfig(
+            1, seed=42, daily_customers=24, num_drivers=4,
+            num_restaurants=4, num_stores=3, delivery_mode="separated",
+            grocery_order_timing="delayed", store_selection="nearest_customer"),
+            scenario=scenario)
+        separated.run()
+        grouped = {}
+        for order in separated.orders.values():
+            grouped.setdefault(order.customer_id, []).append(order)
+        self.assertEqual(len(grouped), 24)
+        self.assertTrue(all(len(orders) == 2 for orders in grouped.values()))
+        for orders in grouped.values():
+            food = next(order for order in orders if order.food is not None)
+            grocery = next(order for order in orders if order.grocery is not None)
+            self.assertEqual(grocery.created_tick - food.created_tick, 10)
+            self.assertEqual(food.request_id, grocery.request_id)
+
+        integrated = IntegratedDeliveryModel(SimulationConfig(
+            1, seed=42, daily_customers=24, num_drivers=4,
+            num_restaurants=4, num_stores=3, delivery_mode="integrated",
+            grocery_order_timing="delayed", store_selection="nearest_restaurant"),
+            scenario=scenario)
+        integrated.run()
+        self.assertEqual(len(integrated.orders), 24)
+        self.assertTrue(all(order.food is not None and order.grocery is not None
+                            for order in integrated.orders.values()))
+        self.assertTrue(all(order.available_tick - order.created_tick == 10
+                            for order in integrated.orders.values()))
+        self.assertTrue(all(order.grocery.created_tick - order.food.created_tick == 10
+                            for order in integrated.orders.values()))
+        for metric in policy.DEPENDENT_VARIABLES:
+            self.assertIn(metric, separated.summary())
 
     def test_visualizer_reset_reuses_shared_scenario(self):
         scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)
