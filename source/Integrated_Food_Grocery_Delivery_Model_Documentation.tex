@@ -668,10 +668,11 @@ The active controller implements a balanced $2\times2\times2$ full factorial
 with three categorical factors: \code{delivery_mode} (\code{separated},
 \code{integrated}), \code{store_preference} (\code{near_customer},
 \code{near_restaurant}), and \code{grocery_order_timing} (\code{immediate},
-\code{delayed}). The eight cells are labelled \code{S001}--\code{S008}. Every
-run receives a unique seed, including replications within the same cell, so the
-design is independent rather than paired. With $r$ replications per cell the
-controller performs $8r$ model runs.
+\code{delayed}). The eight cells use integer \code{scenario\_id} values 1--8. Every
+every run receives a distinct seed. With $r$ replications per cell the
+controller performs $8r$ model runs. The integer \code{seed\_id} ranges globally
+from 1 through $8r$ without restarting between scenarios and is also the actual
+random seed passed to the engine.
 
 In separated mode, the same Customer creates one food order and one grocery
 order. They share Customer/request identity but have distinct order IDs,
@@ -692,7 +693,7 @@ integrated pickup is grocery-first.
 The controller writes \path{experiment_results.csv}, one row per run, with the
 following fixed 14-column schema:
 \begin{verbatim}
-scenario_id,replication_id,delivery_mode,store_preference,
+scenario_id,seed_id,delivery_mode,store_preference,
 grocery_order_timing,customer_lead_time,driver_idle_time,
 driver_merchant_wait_duration,driver_profit,restaurant_revenue,
 store_revenue,platform_revenue,driver_completion_rate,
@@ -703,8 +704,9 @@ Time is in minutes, financial outcomes are rupiah totals where specified, and
 completion rate is 0--100. Total emission is the fleet's actual movements times
 30 grams CO$_2$ per movement. Customer lead time and completion use one complete
 food--grocery need as the common unit: both separated orders must complete,
-whereas the integrated order must complete. \path{metadata.json} records the
-unique seed for each scenario/replication row. The controller performs no
+whereas the integrated order must complete. \path{metadata.json} records that
+every scenario/\code{seed\_id} row uses the same value as its computational seed.
+The controller performs no
 statistical tests; the intended model is
 \code{Y ~ delivery_mode * store_preference * grocery_order_timing}.
 

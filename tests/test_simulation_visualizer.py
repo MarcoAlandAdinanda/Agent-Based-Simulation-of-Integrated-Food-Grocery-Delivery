@@ -10,7 +10,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from src.simulation_engine import HORIZON, IntegratedDeliveryModel, SimulationConfig
+from src.simulation_engine import IntegratedDeliveryModel, SimulationConfig
 from src.simulation_visualizer import GridVisualizer
 
 
@@ -112,7 +112,7 @@ class VisualizerTests(unittest.TestCase):
         summary = json.loads((self.output / "summary.json").read_text())
         self.assertEqual(summary["elapsed_ticks"], 2)
 
-    def test_visualized_full_run_matches_engine_and_exports_at_horizon(self):
+    def test_visualized_full_run_matches_engine_and_exports_after_drain(self):
         expected = IntegratedDeliveryModel(SimulationConfig(0.5))
         expected.run()
         self.view._toggle_pause()
@@ -120,14 +120,14 @@ class VisualizerTests(unittest.TestCase):
         # on most frames to keep this check fast; real snapshots still run hourly.
         real_refresh = self.view._refresh_artists
         with patch.object(self.view, "_refresh_artists", side_effect=lambda: real_refresh()
-                          if self.model.tick_counter % 60 == 0 else ()):
-            for tick in range(HORIZON):
+                          if self.model.finished or self.model.tick_counter % 60 == 0 else ()):
+            for tick in range(expected.tick_counter):
                 self.view._update_frame(tick)
         self.assertEqual(self.model.kpi_records, expected.kpi_records)
         self.assertEqual(self.model.snapshot(), expected.snapshot())
         self.assertEqual(self.view.run_state, "FINISHED")
         self.assertTrue(self.view.is_paused)
-        self.assertIn("23:59", self.view.clock_text.get_text())
+        self.assertIn("D+1 ", self.view.clock_text.get_text())
         self.assertTrue(json.loads((self.output / "summary.json").read_text())["finished"])
         before = self.model.snapshot()
         self.view._step_once()

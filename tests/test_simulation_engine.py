@@ -19,7 +19,7 @@ from src.simulation_engine import (
 )
 from src.simulation_parameters import (
     FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION, GROCERY_ITEM_VALUE,
-    TIMEOUT,
+    TICKS_PER_HOUR, TIMEOUT,
 )
 
 
@@ -292,23 +292,59 @@ class LifecycleTests(unittest.TestCase):
         model._settle_order(previous)
         self.assertEqual(driver.revenue, revenue)
 
-    def test_last_tick_delivery_is_not_acknowledged_or_settled(self):
+    def test_last_tick_delivery_is_acknowledged_and_settled_after_midnight(self):
         model = fixture_model()
         colocate(model)
         model.tick_counter = HORIZON - 4
         order = fixture_order(model)
         for _ in range(4):
             model.step()
-        self.assertTrue(model.finished)
+        self.assertFalse(model.finished)
         self.assertEqual(order.delivered_tick, 1439)
         self.assertEqual(order.status, OrderStatus.DELIVERED)
-        self.assertIsNone(order.completed_tick)
         self.assertFalse(order.settled)
-        self.assertEqual(order.driver_revenue, 0)
-        self.assertIn(order.customer_id, model.customers)
+        model.step()
+        self.assertTrue(model.finished)
+        self.assertEqual(order.status, OrderStatus.COMPLETED)
+        self.assertEqual(order.completed_tick, HORIZON)
+        self.assertTrue(order.settled)
+        self.assertNotIn(order.customer_id, model.customers)
         before = model.snapshot()
         model.step()
         self.assertEqual(model.snapshot(), before)
+
+    def test_delayed_integrated_timeout_counts_from_food_creation(self):
+        model = IntegratedDeliveryModel(SimulationConfig(
+            1, delivery_mode="integrated", grocery_order_timing="delayed"))
+        order = fixture_order(model)
+        customer = model.customers[order.customer_id]
+        self.assertEqual(order.available_tick, order.created_tick + 10)
+        model.tick_counter = order.created_tick + TIMEOUT - 1
+        customer.step()
+        self.assertEqual(order.status, OrderStatus.AVAILABLE)
+        model.tick_counter += 1
+        customer.step()
+        self.assertEqual(order.status, OrderStatus.CANCELLED)
+        self.assertEqual(order.cancelled_tick, order.created_tick + TIMEOUT)
+
+    def test_pending_grocery_keeps_run_open_after_food_completes_before_midnight(self):
+        model = IntegratedDeliveryModel(SimulationConfig(
+            1, delivery_mode="separated", grocery_order_timing="delayed"))
+        model.demand_schedule = [0] * HORIZON
+        model.tick_counter = HORIZON - 6
+        colocate(model)
+        food = fixture_order(model)
+        while model.tick_counter < HORIZON:
+            model.step()
+        self.assertEqual(food.status, OrderStatus.COMPLETED)
+        self.assertFalse(model.active_orders)
+        self.assertFalse(model.finished)
+        model.run()
+        food, grocery = model.orders.values()
+        self.assertEqual(grocery.created_tick, HORIZON + 4)
+        self.assertEqual(grocery.customer_id, food.customer_id)
+        self.assertEqual(grocery.status, OrderStatus.COMPLETED)
+        self.assertTrue(model.finished)
 
 
 class MatchingMovementFinanceTests(unittest.TestCase):
@@ -708,11 +744,12 @@ class FullRunAndExportTests(unittest.TestCase):
     def test_daily_reconciliation_and_permanent_merchants(self):
         model = self.model
         summary = model.summary()
-        self.assertEqual(len(model.kpi_records), 1440)
+        self.assertGreater(len(model.kpi_records), HORIZON)
         self.assertEqual(len(model.orders), 300)
         self.assertEqual(sum(summary[f"{s.value.lower()}_orders"] for s in OrderStatus), 300)
         self.assertEqual(summary["delivered_cumulative"], summary["delivered_orders"] + summary["completed_orders"])
         self.assertEqual(summary["active_orders"], summary["available_orders"] + summary["assigned_orders"] + summary["delivered_orders"])
+        self.assertEqual(summary["active_orders"], 0)
         self.assertEqual(summary["movement_count"], sum(o.movement_count for o in model.orders.values()))
         self.assertEqual(summary["driver_revenue"], sum(o.driver_revenue for o in model.orders.values()))
         self.assertEqual(summary["merchant_revenue"], sum(c.settled_revenue for o in model.orders.values() for c in o.components))
@@ -729,7 +766,8 @@ class FullRunAndExportTests(unittest.TestCase):
         self.assertEqual(summary["completed_grocery_service_units"], completed_integrated)
         self.assertEqual(summary["completed_service_units"],
                          summary["completed_orders"] + completed_integrated)
-        expected_productivity = summary["completed_service_units"] / (len(model.drivers) * 24)
+        driver_hours = len(model.drivers) * model.tick_counter / TICKS_PER_HOUR
+        expected_productivity = summary["completed_service_units"] / driver_hours
         self.assertAlmostEqual(summary["service_units_per_driver_hour"], expected_productivity)
         self.assertAlmostEqual(summary["emission_intensity_per_service_unit"],
                                summary["emission_units"] / summary["completed_service_units"])
@@ -785,8 +823,10 @@ class FullRunAndExportTests(unittest.TestCase):
                 orders = list(csv.DictReader(handle))
             with (destination / "kpi_ticks.csv").open(newline="", encoding="utf-8") as handle:
                 ticks = list(csv.DictReader(handle))
-            self.assertEqual((len(orders), len(ticks)), (300, 1440))
-            self.assertEqual((ticks[0]["tick"], ticks[-1]["tick"]), ("0", "1439"))
+            self.assertEqual(len(orders), 300)
+            self.assertEqual(len(ticks), self.model.tick_counter)
+            self.assertEqual((ticks[0]["tick"], ticks[-1]["tick"]),
+                             ("0", str(self.model.tick_counter - 1)))
             summary = json.loads((destination / "summary.json").read_text())
             metadata = json.loads((destination / "metadata.json").read_text())
             self.assertTrue(summary["finished"])

@@ -42,11 +42,10 @@ Eksperimen menggunakan faktorial penuh 2 x 2 x 2 dengan tiga faktor
 | `store_preference` | `near_customer`, `near_restaurant` |
 | `grocery_order_timing` | `immediate`, `delayed` |
 
-Delapan sel eksperimen diberi `scenario_id` S001--S008. Setiap sel mempunyai
-jumlah replikasi yang sama. Setiap run menggunakan seed yang berbeda, termasuk
-antarreplikasi pada skenario yang sama dan antarlevel faktor. Karena itu unit
-eksperimen independen dan hasil tidak dianalisis sebagai pasangan berdasarkan
-seed.
+Delapan sel eksperimen diberi `scenario_id` integer 1--8. Setiap sel mempunyai
+jumlah replikasi yang sama. Seluruh 8R run menggunakan `seed_id` global 1--8R
+tanpa pengulangan saat skenario berganti. Nilai `seed_id` identik dengan random
+seed engine dan bukan faktor keempat.
 
 Dengan R replikasi per skenario, jumlah run adalah 8R. Sebagai contoh, 30
 replikasi menghasilkan 240 run dan 50 replikasi menghasilkan 400 run.
@@ -56,8 +55,10 @@ adalah 300 Customer, 50 Driver, 15 Restaurant, dan 15 Store per run. Separated
 menghasilkan 600 order operasional atau 12 order per Driver; masing-masing aliran
 food dan grocery menghasilkan 20 komponen per merchant. Kebijakan
 tetap lainnya adalah prioritas order `nearest`, pickup integrated
-`grocery_first`, pengali persiapan 1,0, horizon 1.440 menit, dan tanpa batas
-tambahan rute.
+`grocery_first`, pengali persiapan 1,0, jendela kedatangan 1.440 menit, dan
+tanpa batas tambahan rute. Setelah tengah malam, simulasi memproses semua
+pesanan pelanggan yang sudah masuk, termasuk grocery tertunda, sampai selesai
+atau batal.
 
 ## Operasionalisasi faktor
 
@@ -74,6 +75,11 @@ baru dibuat 10 menit kemudian. Dalam integrated-delayed, persiapan food dimulai
 segera, komponen grocery mulai diproses 10 menit kemudian, dan order gabungan
 baru tersedia untuk matching setelah grocery dipesan. Dengan demikian integrated
 tetap menggunakan satu Driver dan satu pengantaran.
+
+Batas pencocokan kurir adalah 23 menit sejak order dibuat. Untuk food
+terpisah maupun order gabungan, hitungan dimulai saat food dipesan. Untuk
+grocery terpisah, hitungan dimulai saat grocery dipesan. Batas ini hanya
+berlaku selama kurir belum ditugaskan.
 
 ## Variabel dependen
 
@@ -109,7 +115,7 @@ Definisi lengkap, satuan, serta aturan observasi tersedia pada
 Controller menghasilkan `experiment_results.csv` dengan tepat 14 kolom:
 
 ```text
-scenario_id, replication_id, delivery_mode, store_preference,
+scenario_id, seed_id, delivery_mode, store_preference,
 grocery_order_timing, customer_lead_time, driver_idle_time,
 driver_merchant_wait_duration, driver_profit, restaurant_revenue,
 store_revenue, platform_revenue, driver_completion_rate,
@@ -118,9 +124,9 @@ total_emission_g_co2
 
 Lima kolom pertama nominal dan sembilan kolom terakhir *scale*. Waktu dilaporkan
 dalam menit, nilai finansial dalam rupiah, completion rate pada skala 0--100,
-dan emisi dalam gram CO2.
-Seed run tidak menjadi kolom hasil, tetapi disimpan bersama pemetaan skenario dan
-replikasi pada `metadata.json`.
+dan emisi dalam gram CO2. `seed_id` adalah identifier run global mulai dari 1
+sekaligus nilai random seed aktual yang digunakan engine. Pemetaan skenario dan
+`seed_id` juga disimpan pada `metadata.json`.
 
 Output lama dengan desain food-only versus probabilistic integration adalah
 arsip desain terdahulu. Output tersebut tidak boleh digabung atau diberi label
@@ -128,7 +134,7 @@ ulang sebagai hasil desain 2 x 2 x 2 saat ini.
 
 ## Analisis
 
-Karena seluruh faktor bersifat between-subject dan setiap run mempunyai seed
+Karena ketiga faktor bersifat between-subject dan setiap run mempunyai seed
 unik, analisis menggunakan model faktorial independen:
 
 ```text

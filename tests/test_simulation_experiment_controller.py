@@ -1,4 +1,4 @@
-"""Checks for the independent 2 x 2 x 2 experiment controller."""
+"""Checks for the replicated 2 x 2 x 2 experiment controller."""
 from __future__ import annotations
 
 import csv
@@ -26,7 +26,7 @@ class FakeModel:
 
 
 def args_for(output_dir: Path, **overrides):
-    values = {"replications": 2, "seed_start": 10,
+    values = {"replications": 2,
               "demand_csv": experiment.DEFAULT_DEMAND_CSV,
               "output_dir": output_dir}
     values.update(overrides)
@@ -52,7 +52,7 @@ class ExperimentControllerTests(unittest.TestCase):
         conditions = experiment.factorial_conditions()
         self.assertEqual(len(conditions), 8)
         self.assertEqual({row["scenario_id"] for row in conditions},
-                         {f"S{i:03d}" for i in range(1, 9)})
+                         set(range(1, 9)))
         self.assertEqual({row["delivery_mode"] for row in conditions},
                          {"separated", "integrated"})
         self.assertEqual({row["store_preference"] for row in conditions},
@@ -60,7 +60,7 @@ class ExperimentControllerTests(unittest.TestCase):
         self.assertEqual({row["grocery_order_timing"] for row in conditions},
                          {"immediate", "delayed"})
 
-    def test_run_exports_exact_schema_and_unique_seeds(self):
+    def test_run_exports_exact_schema_and_replication_seeds(self):
         with TemporaryDirectory() as temporary:
             output = Path(temporary) / "experiment"
             experiment.run(args_for(output))
@@ -76,13 +76,23 @@ class ExperimentControllerTests(unittest.TestCase):
             self.assertEqual(len(experiment.RESULT_COLUMNS), 14)
             self.assertEqual(experiment.RESULT_COLUMNS[-1], "total_emission_g_co2")
             self.assertNotEqual(rows[0]["total_emission_g_co2"], "")
-            self.assertEqual(rows[0]["scenario_id"], "S001")
-            self.assertEqual(rows[0]["replication_id"], "R001")
-            self.assertEqual(rows[-1]["scenario_id"], "S008")
-            self.assertEqual(rows[-1]["replication_id"], "R002")
+            self.assertEqual(rows[0]["scenario_id"], "1")
+            self.assertEqual(rows[0]["seed_id"], "1")
+            self.assertEqual(rows[-1]["scenario_id"], "8")
+            self.assertEqual(rows[-1]["seed_id"], "16")
+            seed_ids = [run["seed_id"] for run in metadata["runs"]]
             seeds = [run["seed"] for run in metadata["runs"]]
-            self.assertEqual(seeds, list(range(10, 26)))
-            self.assertEqual(len(seeds), len(set(seeds)))
+            self.assertEqual(seed_ids, list(range(1, 17)))
+            self.assertEqual(seeds, list(range(1, 17)))
+            self.assertEqual(seed_ids, seeds)
+            self.assertTrue(metadata["seed_id_equals_random_seed"])
+            self.assertTrue(metadata["unique_seed_per_run"])
+            self.assertEqual([config.seed for config in FakeModel.configs],
+                             list(range(1, 17)))
+            self.assertTrue(all(isinstance(run["scenario_id"], int)
+                                and isinstance(run["seed_id"], int)
+                                and isinstance(run["seed"], int)
+                                for run in metadata["runs"]))
             self.assertEqual({config.delivery_mode for config in FakeModel.configs},
                              {"separated", "integrated"})
             self.assertEqual({config.store_selection for config in FakeModel.configs},
@@ -91,9 +101,8 @@ class ExperimentControllerTests(unittest.TestCase):
                              {"immediate", "delayed"})
             self.assertEqual(self.progress.update.call_count, 16)
 
-    def test_invalid_replication_and_seed_fail_before_writing(self):
-        for overrides, message in (({"replications": 0}, "At least one"),
-                                   ({"seed_start": -1}, "nonnegative")):
+    def test_invalid_replication_fails_before_writing(self):
+        for overrides, message in (({"replications": 0}, "At least one"),):
             with self.subTest(overrides=overrides), TemporaryDirectory() as temporary:
                 output = Path(temporary) / "invalid"
                 with self.assertRaisesRegex(ValueError, message):

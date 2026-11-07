@@ -48,9 +48,9 @@ mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 | `store_preference` | `near_customer`, `near_restaurant` |
 | `grocery_order_timing` | `immediate`, `delayed` |
 
-Delapan skenario (`S001`--`S008`) dijalankan dengan jumlah replikasi seimbang.
-Setiap run menggunakan seed unik, termasuk antarlevel faktor dan replikasi pada
-skenario yang sama. Jalankan eksperimen dengan:
+Delapan skenario (`scenario_id` integer 1--8) dijalankan dengan jumlah replikasi seimbang.
+Seluruh run menggunakan `seed_id` dan random seed global 1--8R tanpa pengulangan
+saat skenario berganti. Jalankan eksperimen dengan:
 
 ```powershell
 python -B src/simulation_experiments.py --replications 30
@@ -69,9 +69,9 @@ Progress goes to stderr and the output path is printed on completion. Install de
 
 Setiap eksperimen menulis `experiment_results.csv` dengan 14 kolom yang telah
 ditetapkan dan `metadata.json`. CSV mempunyai satu baris per run; metadata
-menyimpan seed setiap kombinasi `scenario_id`--`replication_id`. Tidak ada file
-paired atau kolom difference karena unit eksperimen independen. Controller tidak
-melakukan ANOVA atau uji statistik.
+menyimpan setiap kombinasi `scenario_id`--`seed_id`. `seed_id` berurutan global
+1--8R dan identik dengan random seed yang digunakan engine. Controller tidak
+menghasilkan file paired, kolom difference, ANOVA, atau uji statistik.
 
 The definitions and missing-parameter rules are in [the KPI catalog](note/experiment_kpi_groups.md).
 The engine's optional added-time eligibility measure is the integrated Manhattan
@@ -106,7 +106,7 @@ melintasi seluruh baris hari, kemudian dinormalisasi. CSV default berisi tujuh h
 The engine and visualizer accept `--daily-customers` (default 300),
 `--num-drivers` (default 50), `--num-restaurants` (default 15), and
 `--num-stores` (default 15), all positive integers. Grid size 50x50,
-23-minute timeout and 1440-tick horizon remain fixed.
+23-minute assignment timeout and 1440-tick customer arrival window remain fixed.
 Use the experiment controller for batch runs.
 
 ## Jarak dan gerak empat arah
@@ -173,7 +173,8 @@ dengan akhiran `_reset_1`, `_reset_2`, dan seterusnya.
 | `summary.json` | Rekap akhir/parsial termasuk agregat KPI pembatalan restaurant/store |
 | `metadata.json` | Konfigurasi, seed, versi library, hash input/PDF, kebijakan dan jadwal demand |
 
-Satu hari menghasilkan 1440 record KPI, dengan label tick 0 sampai 1439.
+Kedatangan Customer dijadwalkan pada tick 0 sampai 1439. Record KPI mencakup
+tick tambahan sampai seluruh order pelanggan hari itu selesai atau batal.
 Standalone lama menghasilkan 300 order; eksperimen separated menghasilkan dua
 order per Customer, sedangkan integrated menghasilkan satu. Customer dikeluarkan
 dari grid setelah seluruh order yang diharapkan mencapai `COMPLETED` atau
@@ -266,16 +267,19 @@ membedakan model pada ekspor lama dan baru. Ekspor lama tidak dimigrasikan.
 
 Urutan tick: generate, Customer, Store, Restaurant, Driver, resolve, KPI.
 Driver diacak setiap tick oleh RNG model. Customer membatalkan order AVAILABLE
-tepat pada usia 23 menit sebelum matching tick tersebut. Order ASSIGNED tidak
-timeout. Persiapan siap pada `created + duration`, termasuk durasi nol.
+tepat 23 menit sejak order dibuat, sebelum matching tick tersebut. Untuk order
+gabungan, waktu dihitung sejak food dipesan, termasuk saat matching baru
+tersedia setelah grocery dipesan. Order ASSIGNED tidak timeout. Persiapan siap
+pada `created + duration`, termasuk durasi nol.
 
 Hanya cabang state awal Driver yang dieksekusi per tick. Karena merchant aktif
 sebelum Driver, kedatangan pada tick t baru bisa menerima handover pada tick
 berikutnya. Customer mengakui delivery pada tick berikutnya juga.
 
-Horizon berhenti setelah tick 1439 tanpa drain. Order yang baru DELIVERED pada
-tick 1439 tetap belum COMPLETED dan belum memperoleh revenue. Biaya dan emisi
-perjalanan yang sudah dilakukan tetap dihitung untuk seluruh order.
+Kedatangan Customer berhenti setelah tick 1439. Order aktif dan grocery
+tertunda milik Customer yang sudah masuk tetap diproses sampai semua order
+selesai atau batal. Biaya, emisi, dan settlement selama periode lanjutan ikut
+dihitung.
 
 Menutup visualizer lebih awal mengekspor kondisi PARTIAL tanpa melanjutkan run.
 Render, Pause, dan Speed tidak mengonsumsi RNG model atau mengubah mekanisme.
@@ -290,7 +294,7 @@ from src.simulation_engine import SimulationConfig, IntegratedDeliveryModel
 model = IntegratedDeliveryModel(SimulationConfig(p_integration=0.5, seed=42))
 model.step()           # Jalankan tick domain 0.
 view = model.snapshot()  # Salinan data; bukan referensi agen yang bisa diubah.
-summary = model.run()  # Lanjutkan sampai tick 1439, tanpa drain.
+summary = model.run()  # Tutup kedatangan pada tengah malam, lalu tuntaskan order.
 path = model.export_results()  # Tidak memajukan waktu.
 ```
 
@@ -310,6 +314,6 @@ Validasi historis baseline Manhattan pada 13 September 2026: **39 pengujian lulu
 Pada 19 September 2026, pengujian engine, controller, dan visualizer berjumlah
 **49 pengujian lulus** (32 engine, 10 controller, dan 7 visualizer headless).
 Pemeriksaan seed 42 untuk `p_integration` 0, 0,5, dan 1 masing-masing menghasilkan
-300 order dan 1440 record KPI serta lolos rekonsiliasi status, jarak, dan keuangan.
+300 order serta lolos rekonsiliasi status, jarak, dan keuangan.
 Hasil ilustratif lengkap dan bukti pengujian tercantum dalam PDF; bukan target
 kinerja atau hasil eksperimen multi-replikasi.

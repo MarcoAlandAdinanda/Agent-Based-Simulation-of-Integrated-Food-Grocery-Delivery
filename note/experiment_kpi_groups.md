@@ -1,9 +1,9 @@
 # Kontrak output eksperimen 2 x 2 x 2
 
-`src/simulation_experiments.py` menjalankan eksperimen faktorial penuh
-*between-subject*. Setiap run menggunakan seed unik dan menghasilkan satu baris
-pada `experiment_results.csv`. Tidak ada pasangan antarkondisi, file
-`paired_results_*`, atau kolom selisih.
+`src/simulation_experiments.py` menjalankan eksperimen faktorial penuh dengan
+tiga faktor perlakuan *between-subject*. Setiap run menghasilkan satu baris pada
+`experiment_results.csv` dan memakai seed global yang unik. Controller tidak
+menghasilkan file `paired_results_*` atau kolom selisih.
 
 ## Faktor
 
@@ -13,9 +13,11 @@ pada `experiment_results.csv`. Tidak ada pasangan antarkondisi, file
 | `store_preference` | `near_customer`, `near_restaurant` |
 | `grocery_order_timing` | `immediate`, `delayed` |
 
-Delapan kombinasi diberi ID `S001` sampai `S008`. `replication_id` berbentuk
-`R001`, `R002`, dan seterusnya dalam setiap skenario. Dengan R replikasi,
-output memiliki tepat 8R baris.
+Delapan kombinasi diberi `scenario_id` integer 1 sampai 8. Setiap run memiliki
+`seed_id` integer berurutan secara global mulai dari 1 sampai 8R. Nilai tersebut
+sekaligus menjadi random seed aktual simulasi: run pertama memakai seed 1, run
+kedua memakai seed 2, dan seterusnya tanpa mengulang saat skenario berganti.
+Dengan R replikasi, output memiliki tepat 8R baris.
 
 - `separated`: Customer yang sama membuat satu order food dan satu order
   grocery. Keduanya dicocokkan, dikirim, ditagihkan, dan diselesaikan secara
@@ -36,7 +38,7 @@ Urutan 14 kolom bersifat tetap:
 
 ```text
 scenario_id
-replication_id
+seed_id
 delivery_mode
 store_preference
 grocery_order_timing
@@ -122,10 +124,11 @@ selesai pada akhir horizon. Idle dan menunggu merchant tidak menambah emisi.
 
 ## Seed dan metadata
 
-Setiap run, termasuk replikasi dalam skenario yang sama, menggunakan seed unik.
-Seed tidak ditambahkan ke CSV utama agar kontrak 14 kolom tetap utuh. Pemetaan
-`(scenario_id, replication_id)` ke seed, level faktor, parameter tetap, dan
-urutan kolom disimpan di `metadata.json` pada direktori output yang sama.
+Setiap run menggunakan seed yang berbeda. `seed_id` dicatat pada CSV utama
+sebagai identifier run global yang dimulai dari 1 dan nilainya identik dengan
+random seed yang diberikan kepada engine. Pemetaan
+`(scenario_id, seed_id)`, level faktor, parameter tetap, dan urutan kolom juga
+disimpan di `metadata.json` pada direktori output yang sama.
 
 Output eksperimen terdahulu tidak dihitung ulang dan tetap harus dibaca dengan
 kontrak yang berlaku ketika output tersebut dibuat.

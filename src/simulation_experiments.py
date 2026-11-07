@@ -2,8 +2,8 @@
 
 Run: python -B src/simulation_experiments.py --replications 30
 
-Every row is one independent simulated day. Seeds are unique across all runs;
-therefore the output is intentionally not a paired-results contract.
+Every row is one independent simulated day. The seed ID and random seed are
+identical consecutive integers from 1 through the total number of runs.
 """
 from __future__ import annotations
 
@@ -19,13 +19,13 @@ from tqdm import tqdm
 if __package__:
     from .simulation_engine import (DEFAULT_DEMAND_CSV, IntegratedDeliveryModel,
                                     SimulationConfig, build_experiment_scenario)
-    from .simulation_parameters import (DEFAULT_REPLICATIONS, DEFAULT_SEED,
+    from .simulation_parameters import (DEFAULT_REPLICATIONS,
         DAILY_CUSTOMERS, NUM_DRIVERS, NUM_RESTAURANTS, NUM_STORES,
         POLICY_FIXED_PICKUP_ORDER, POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS)
 else:
     from simulation_engine import (DEFAULT_DEMAND_CSV, IntegratedDeliveryModel,
                                    SimulationConfig, build_experiment_scenario)
-    from simulation_parameters import (DEFAULT_REPLICATIONS, DEFAULT_SEED,
+    from simulation_parameters import (DEFAULT_REPLICATIONS,
         DAILY_CUSTOMERS, NUM_DRIVERS, NUM_RESTAURANTS, NUM_STORES,
         POLICY_FIXED_PICKUP_ORDER, POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS)
 
@@ -57,14 +57,14 @@ DEPENDENT_VARIABLES = (
     "total_emission_g_co2",
 )
 RESULT_COLUMNS = (
-    "scenario_id", "replication_id", *FACTOR_NAMES, *DEPENDENT_VARIABLES,
+    "scenario_id", "seed_id", *FACTOR_NAMES, *DEPENDENT_VARIABLES,
 )
 
 
 def factorial_conditions() -> list[dict]:
     """Return the eight cells of the balanced 2 x 2 x 2 design."""
     products = itertools.product(*(FACTOR_LEVELS[name] for name in FACTOR_NAMES))
-    return [{"scenario_id": f"S{index:03d}", **dict(zip(FACTOR_NAMES, levels))}
+    return [{"scenario_id": index, **dict(zip(FACTOR_NAMES, levels))}
             for index, levels in enumerate(products, 1)]
 
 
@@ -89,9 +89,6 @@ def _engine_store_selection(store_preference: str) -> str:
 def run(args) -> Path:
     if args.replications < 1:
         raise ValueError("At least one replication is required.")
-    if args.seed_start < 0:
-        raise ValueError("seed_start must be a nonnegative integer.")
-
     conditions = factorial_conditions()
     total_runs = len(conditions) * args.replications
     output = (Path(args.output_dir) if args.output_dir else
@@ -104,12 +101,12 @@ def run(args) -> Path:
     run_index = 0
     with tqdm(total=total_runs, desc="EXPERIMENT", unit="run", dynamic_ncols=True) as progress:
         for condition in conditions:
-            for replication in range(1, args.replications + 1):
-                seed = args.seed_start + run_index
+            for _ in range(args.replications):
+                seed_id = run_index + 1
+                seed = seed_id
                 run_index += 1
-                replication_id = f"R{replication:03d}"
                 progress.set_postfix(scenario=condition["scenario_id"],
-                                     replication=replication_id, seed=seed, refresh=True)
+                                     seed_id=seed_id, seed=seed, refresh=True)
                 scenario = build_experiment_scenario(
                     seed, args.demand_csv,
                     FIXED_PARAMETERS["daily_customers"], FIXED_PARAMETERS["num_drivers"],
@@ -131,12 +128,12 @@ def run(args) -> Path:
                 summary = IntegratedDeliveryModel(config, scenario=scenario).run()
                 rows.append({
                     "scenario_id": condition["scenario_id"],
-                    "replication_id": replication_id,
+                    "seed_id": seed_id,
                     **{name: condition[name] for name in FACTOR_NAMES},
                     **_metric_values(summary),
                 })
                 seed_manifest.append({"scenario_id": condition["scenario_id"],
-                                      "replication_id": replication_id, "seed": seed})
+                                      "seed_id": seed_id, "seed": seed})
                 progress.update(1)
 
     _write_csv(output / "experiment_results.csv", rows)
@@ -146,7 +143,8 @@ def run(args) -> Path:
         "factor_levels": FACTOR_LEVELS,
         "dependent_variables": DEPENDENT_VARIABLES,
         "fixed_parameters": FIXED_PARAMETERS,
-        "seed_start": args.seed_start,
+        "seed_start": 1,
+        "seed_id_equals_random_seed": True,
         "unique_seed_per_run": True,
         "runs": seed_manifest,
     }
@@ -157,9 +155,8 @@ def run(args) -> Path:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Run the independent 2x2x2 delivery experiment.")
+        description="Run the replicated 2x2x2 delivery experiment.")
     parser.add_argument("--replications", type=int, default=DEFAULT_REPLICATIONS)
-    parser.add_argument("--seed-start", type=int, default=DEFAULT_SEED)
     parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
     parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args(argv)

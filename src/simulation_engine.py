@@ -420,8 +420,7 @@ class Customer(mesa.Agent):
         for order in orders:
             if order.assigned_driver_id is not None:
                 self.state = CustomerState.IN_SERVICE
-            elif (order.status == OrderStatus.AVAILABLE and tick >= order.available_tick
-                  and tick - order.available_tick >= TIMEOUT):
+            elif order.status == OrderStatus.AVAILABLE and tick - order.created_tick >= TIMEOUT:
                 order.status = OrderStatus.CANCELLED
                 order.cancelled_tick = tick
             if order.status == OrderStatus.DELIVERED:
@@ -747,7 +746,9 @@ class IntegratedDeliveryModel(mesa.Model):
 
     @property
     def finished(self) -> bool:
-        return self.tick_counter >= HORIZON
+        return (self.tick_counter >= HORIZON
+                and not self.active_orders
+                and not self._pending_grocery_orders)
 
     def _random_position(self) -> tuple[int, int]:
         return int(self.rng.integers(GRID_WIDTH)), int(self.rng.integers(GRID_HEIGHT))
@@ -945,12 +946,13 @@ class IntegratedDeliveryModel(mesa.Model):
                     customer.remove()
 
     def step(self):
-        """Algorithm 1 / §1.1: domain ticks 0..1439, no post-horizon drain."""
+        """Close arrivals at midnight and resolve all outstanding orders."""
         if self.finished:
             return
         tick = self.tick_counter
-        for _ in range(self.demand_schedule[tick]):
-            self._create_order()
+        if tick < HORIZON:
+            for _ in range(self.demand_schedule[tick]):
+                self._create_order()
         self._release_pending_grocery_orders()
         for customer in list(self.customers.values()):
             customer.step()
@@ -958,7 +960,7 @@ class IntegratedDeliveryModel(mesa.Model):
             merchant.step()
         permutation = (tuple(i for i in self.experiment_scenario.driver_permutations[tick]
                              if i < len(self.drivers))
-                       if self.experiment_scenario is not None
+                       if self.experiment_scenario is not None and tick < HORIZON
                        else self.rng.permutation(len(self.drivers)))
         activation = [self.drivers[int(i)] for i in permutation]
         self.last_driver_activation_order = tuple(driver.unique_id for driver in activation)
@@ -1353,8 +1355,9 @@ class IntegratedDeliveryModel(mesa.Model):
                 "replications": 1,
                 "random_inputs": ("pre-drawn scenario for this run" if self.experiment_scenario is not None
                                   else "single model RNG"),
-                "horizon": (f"hard stop after tick {HORIZON - 1}; "
-                            "no drain or forced terminal status"),
+                "cancellation_timeout": "unassigned order age from creation, checked before matching",
+                "horizon": (f"last new Customer arrival at tick {HORIZON - 1}; "
+                            "continue until all orders, including pending grocery, are resolved"),
                 "busy_tick": "initial state non-IDLE or successful claim during IDLE activation",
             },
             "metric_definitions": {

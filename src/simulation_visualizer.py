@@ -169,7 +169,11 @@ class GridVisualizer:
     def _update_dashboard(self, snapshot):
         kpi = snapshot["kpis"]
         tick = snapshot["last_tick"]
-        clock = "00:00 | Initial state" if tick is None else f"{tick // 60:02d}:{tick % 60:02d} | Tick {tick}"
+        clock = "00:00 | Initial state"
+        if tick is not None:
+            days, minute = divmod(tick, 24 * 60)
+            day_label = f"D+{days} " if days else ""
+            clock = f"{day_label}{minute // 60:02d}:{minute % 60:02d} | Tick {tick}"
         self.clock_text.set_text(clock)
         self.status_title.set_text(f"{self.run_state}  |  {snapshot['elapsed_ticks']:,} / 1,440 ticks")
         n = self._number
