@@ -2,10 +2,10 @@
 
 ## Tujuan
 
-Penelitian mengevaluasi pengaruh mekanisme pengantaran food--grocery terhadap
-kinerja Customer, Driver, Restaurant, Store, dan Platform. Customer yang sama
-selalu memesan food dan grocery. Perbedaan utama adalah apakah kedua kebutuhan
-tersebut dikirim sebagai dua order terpisah atau satu pengantaran terintegrasi.
+Penelitian mengevaluasi aturan pemilihan Store dan urutan pickup pada layanan
+integrated, kemudian membandingkan konfigurasi integrated yang dipilih dengan
+layanan separated. Kinerja diukur dari sisi Customer, Driver, Restaurant, Store,
+Platform, dan emisi armada. Setiap Customer memesan food dan grocery.
 
 ## Mekanisme layanan
 
@@ -33,57 +33,78 @@ Customer A -> integrated order -> Store + Restaurant -> Customer A
 
 ## Desain eksperimen
 
-Eksperimen menggunakan faktorial penuh 2 x 2 x 2 dengan tiga faktor
-*between-subject*:
+### Tahap 1 — Konfigurasi integrated
+
+Eksperimen menggunakan faktorial penuh 3 × 3 dengan dua faktor independen.
 
 | Faktor | Level |
 |---|---|
-| `delivery_mode` | `separated`, `integrated` |
-| `store_preference` | `near_customer`, `near_restaurant` |
-| `grocery_order_timing` | `immediate`, `delayed` |
+| `store_selection` | `near_restaurant`, `near_customer`, `no_restriction` |
+| `pickup_order` | `grocery_first`, `food_first`, `nearest_first` |
 
-Delapan sel eksperimen diberi `scenario_id` integer 1--8. Setiap sel mempunyai
-jumlah replikasi yang sama. Seluruh 8R run menggunakan `seed_id` global 1--8R
-tanpa pengulangan saat skenario berganti. Nilai `seed_id` identik dengan random
-seed engine dan bukan faktor keempat.
+Sembilan kombinasi diberi `scenario_id` 1–9 menurut urutan level pada tabel,
+dengan `pickup_order` berganti lebih dulu dalam setiap level `store_selection`.
+Dengan R replikasi per kombinasi, terdapat 9R run dan `seed_id` global 1–9R.
+Nilai `seed_id` identik dengan seed engine. Sebagai contoh, 30 replikasi per
+kombinasi menghasilkan 270 run.
 
-Dengan R replikasi per skenario, jumlah run adalah 8R. Sebagai contoh, 30
-replikasi menghasilkan 240 run dan 50 replikasi menghasilkan 400 run.
+### Tahap 2 — Integrated terpilih dan separated
 
-Jumlah Customer, Driver, Restaurant, dan Store bukan faktor. Nilai tetap aktif
-adalah 300 Customer, 50 Driver, 15 Restaurant, dan 15 Store per run. Separated
-menghasilkan 600 order operasional atau 12 order per Driver; masing-masing aliran
-food dan grocery menghasilkan 20 komponen per merchant. Kebijakan
-tetap lainnya adalah prioritas order `nearest`, pickup integrated
-`grocery_first`, pengali persiapan 1,0, jendela kedatangan 1.440 menit, dan
-tanpa batas tambahan rute. Setelah tengah malam, simulasi memproses semua
-pesanan pelanggan yang sudah masuk, termasuk grocery tertunda, sampai selesai
-atau batal.
+Peneliti memilih satu konfigurasi setelah meninjau 12 KPI Tahap 1 dan
+memberikan `scenario_id` pilihan ke runner. Kedua kelompok memakai aturan
+pemilihan Store yang sama dari konfigurasi pilihan. Urutan pickup terpilih
+berlaku pada integrated. Dalam separated, setiap order hanya mengunjungi satu
+merchant. Replikasi Tahap 2 menggunakan seed unik mulai dari seed terbesar
+Tahap 1 ditambah satu. Dengan R replikasi per kelompok, terdapat 2R run baru.
 
-## Operasionalisasi faktor
+Kedua tahap menggunakan 300 Customer, 25 Driver, 15 Restaurant, dan 15 Store
+per run. Prioritas order adalah `nearest`, pengali persiapan 1,0, jendela
+kedatangan 1.440 menit, dan batas tambahan rute dinonaktifkan. Simulasi
+melanjutkan order yang sudah masuk setelah tengah malam sampai selesai atau
+batal. Separated menghasilkan 600 order operasional untuk 300 Customer.
 
-`store_preference=near_customer` memilih Store dengan jarak Manhattan minimum
-ke Customer. `near_restaurant` memilih Store dengan jarak Manhattan minimum ke
-Restaurant. Jika jarak seri, Store dengan indeks terendah dipilih.
+## Operasionalisasi faktor dan parameter tetap
 
-Food selalu dipesan pada tick kedatangan Customer. Pada `immediate`, grocery
-dipesan pada tick yang sama. Pada `delayed`, grocery dipesan tepat 10 menit
-kemudian.
+`near_customer` memilih Store berjarak Manhattan minimum ke Customer.
+`near_restaurant` memilih Store berjarak Manhattan minimum ke Restaurant yang
+terpilih untuk request yang sama. Pada kedua level ini, indeks Store terendah
+memecahkan seri. `no_restriction` memilih satu Store secara acak merata dari
+seluruh Store.
 
-Dalam separated-delayed, food tersedia untuk matching segera dan order grocery
-baru dibuat 10 menit kemudian. Dalam integrated-delayed, persiapan food dimulai
-segera, komponen grocery mulai diproses 10 menit kemudian, dan order gabungan
-baru tersedia untuk matching setelah grocery dipesan. Dengan demikian integrated
-tetap menggunakan satu Driver dan satu pengantaran.
+`grocery_first` mengunjungi Store dahulu. `food_first` mengunjungi Restaurant
+dahulu. `nearest_first` memakai jarak Manhattan dari posisi Driver saat
+penugasan. Jika jaraknya sama, Driver mengunjungi Store dahulu. Urutan dikunci
+untuk seluruh penugasan. Ongkir integrated tetap dihitung dari jarak Manhattan
+Store → Restaurant → Customer untuk ketiga level.
 
-Batas pencocokan kurir adalah 23 menit sejak order dibuat. Untuk food
+Food dan grocery dipesan pada tick kedatangan Customer (`immediate`) dalam
+kedua tahap.
+
+Batas pencocokan kurir adalah 8 menit sejak order dibuat. Untuk food
 terpisah maupun order gabungan, hitungan dimulai saat food dipesan. Untuk
 grocery terpisah, hitungan dimulai saat grocery dipesan. Batas ini hanya
-berlaku selama kurir belum ditugaskan.
+berlaku selama kurir belum ditugaskan. Ambang tetap 8 menit membulatkan rerata
+7,5 menit dari asumsi *matching patience* pada studi acuan.
+[Referensi matching](https://doi.org/10.1016/j.trb.2024.103082)
+
+Durasi persiapan food mengikuti normal terpotong pada 5–120 menit dengan
+parameter normal asal μ = 17 menit dan σ = 10 menit.
+[Referensi persiapan food](https://doi.org/10.3390/urbansci8010017)
+
+Durasi persiapan grocery mengikuti lognormal dengan μ = 2,3029 dan σ = 0,6806
+pada skala log natural menit. Parameter diperoleh melalui metode momen dari
+rerata 12,61 menit dan simpangan baku 9,68 menit untuk waktu pemenuhan per
+pesanan pada Tabel 6 studi acuan. Kedua durasi dibulatkan ke atas ke menit utuh.
+[Referensi persiapan grocery](https://doi.org/10.3390/su16104270)
+
+Nilai setiap komponen food dan grocery ditetapkan sebesar Rp50.000 untuk
+mengendalikan variasi nilai pesanan. Satu run memakai satu mode pengiriman
+secara konsisten. CLI simulator memakai `integrated` sebagai default dan
+menerima `--delivery-mode separated` untuk mode terpisah.
 
 ## Variabel dependen
 
-Sembilan variabel dependen berskala numerik dicatat satu kali per run:
+Sebanyak 12 variabel dependen berskala numerik dicatat satu kali per run.
 
 | Variabel | Definisi ringkas |
 |---|---|
@@ -95,7 +116,14 @@ Sembilan variabel dependen berskala numerik dicatat satu kali per run:
 | `store_revenue` | Total revenue seluruh Store dari settlement selesai |
 | `platform_revenue` | Total revenue Platform dari settlement selesai |
 | `driver_completion_rate` | Persentase kebutuhan Customer yang selesai lengkap |
-| `total_emission_g_co2` | Total emisi seluruh perpindahan aktual Driver selama run |
+| `total_emission_g_co2` | Total CO₂ armada dalam gram, dari faktor 42 g/km |
+| `total_emission_g_co` | Total CO armada dalam gram, dari faktor 0,834 g/km |
+| `total_emission_g_nox` | Total NOₓ armada dalam gram, dari faktor 0,033 g/km |
+| `total_emission_g_pm` | Total PM armada dalam gram, dari faktor 0,0035 g/km |
+
+Keempat total emisi dihitung dengan mengalikan jarak aktual armada selama run
+dengan faktor masing-masing polutan. Jarak pickup dan perjalanan yang belum
+selesai ikut dihitung.
 
 Untuk separated, satu kebutuhan Customer selesai hanya jika order food dan
 grocery sama-sama `COMPLETED`. Untuk integrated, kebutuhan selesai jika order
@@ -104,46 +132,47 @@ separated menghasilkan dua order operasional per Customer.
 
 Lead time separated dihitung sebagai waktu penyelesaian terakhir dari kedua
 order dikurangi waktu pembuatan order food. Lead time integrated dihitung dari
-waktu pembuatan food sampai order gabungan selesai. Karena itu jeda 10 menit
-pada `delayed` termasuk dalam waktu tunggu Customer.
+waktu pembuatan food sampai order gabungan selesai.
 
 Definisi lengkap, satuan, serta aturan observasi tersedia pada
 [katalog output eksperimen](note/experiment_kpi_groups.md).
 
 ## Kontrak data
 
-Controller menghasilkan `experiment_results.csv` dengan tepat 14 kolom:
+Controller menulis satu baris per run ke `experiment_results.csv`. Tahap 1
+menggunakan 16 kolom dengan urutan berikut.
 
 ```text
-scenario_id, seed_id, delivery_mode, store_preference,
-grocery_order_timing, customer_lead_time, driver_idle_time,
+scenario_id, seed_id, store_selection, pickup_order,
+customer_lead_time, driver_idle_time,
 driver_merchant_wait_duration, driver_profit, restaurant_revenue,
 store_revenue, platform_revenue, driver_completion_rate,
-total_emission_g_co2
+total_emission_g_co2, total_emission_g_co, total_emission_g_nox, total_emission_g_pm
 ```
 
-Lima kolom pertama nominal dan sembilan kolom terakhir *scale*. Waktu dilaporkan
-dalam menit, nilai finansial dalam rupiah, completion rate pada skala 0--100,
-dan emisi dalam gram CO2. `seed_id` adalah identifier run global mulai dari 1
-sekaligus nilai random seed aktual yang digunakan engine. Pemetaan skenario dan
-`seed_id` juga disimpan pada `metadata.json`.
+Tahap 2 menggunakan 15 kolom, yaitu `scenario_id`, `seed_id`, `delivery_mode`,
+dan 12 KPI dalam urutan yang sama. Kolom ID dan faktor berskala nominal.
+Waktu dilaporkan dalam menit, nilai finansial dalam rupiah, completion rate
+pada skala 0–100, dan emisi dalam gram per polutan. `metadata.json` menyimpan skenario,
+parameter tetap, pemetaan seed, dan untuk Tahap 2 rujukan ke konfigurasi pilihan.
+Tahap 2 memakai metadata Tahap 1 yang dibuat dengan parameter pencocokan,
+persiapan, nilai produk, dan emisi yang berlaku pada saat perbandingan.
 
-Output lama dengan desain food-only versus probabilistic integration adalah
-arsip desain terdahulu. Output tersebut tidak boleh digabung atau diberi label
-ulang sebagai hasil desain 2 x 2 x 2 saat ini.
+Output dari desain terdahulu, termasuk faktorial 2 × 2 × 2 dan eksperimen
+food-only, tetap dibaca menggunakan kontrak desain asalnya.
 
 ## Analisis
 
-Karena ketiga faktor bersifat between-subject dan setiap run mempunyai seed
-unik, analisis menggunakan model faktorial independen:
+Unit analisis adalah satu hari simulasi. Untuk Tahap 1, model faktorial
+independen mengestimasi dua efek utama dan interaksinya untuk setiap KPI.
 
 ```text
-Y ~ delivery_mode * store_preference * grocery_order_timing
+Y ~ store_selection * pickup_order
 ```
 
-Model tersebut mengestimasi tiga efek utama, tiga interaksi dua arah, dan satu
-interaksi tiga arah untuk masing-masing variabel dependen. Analisis statistik
-dilakukan di luar controller simulasi; controller hanya menghasilkan data run.
+Tahap 2 membandingkan integrated terpilih dan separated sebagai dua sampel
+independen menggunakan data baru dari Tahap 2. Analisis dan pemilihan
+konfigurasi dilakukan di luar controller simulasi.
 
 Rata-rata waktu harus dibaca bersama `driver_completion_rate` karena waktu hanya
 menggunakan kebutuhan Customer yang selesai lengkap. Revenue dan profit adalah
@@ -156,6 +185,5 @@ Model menggunakan grid Manhattan tanpa hambatan, satu tick per menit, dan
 merchant tanpa batas kapasitas. Handover berlangsung seketika setelah komponen
 siap dan Driver berada pada state pickup. Biaya perjalanan merupakan proxy
 Rp200 per perpindahan 0,5 km atau Rp400/km, bukan pengukuran konsumsi BBM.
-Parameter nilai produk, persiapan, tarif, pajak, dan pembagian revenue tetap
-merupakan asumsi/model input yang harus dipisahkan dari temuan empiris ketika
-hasil dibahas.
+Nilai produk, persiapan, tarif, pajak, dan pembagian revenue merupakan input
+model. Durasi persiapan dari studi rujukan diadaptasi ke skenario penelitian ini.

@@ -1,5 +1,6 @@
 """Behavior checks against the PDF and the approved implementation decisions."""
 
+import argparse
 import csv
 import hashlib
 import io
@@ -15,7 +16,8 @@ import numpy as np
 from src.simulation_engine import (
     ComponentStatus, CustomerState, DriverState, HORIZON, IntegratedDeliveryModel,
     MerchantState, OrderStatus, OrderType, SimulationConfig, build_demand_schedule,
-    manhattan, load_hourly_weights, merchant_revenue, SPECIFICATION_PDF,
+    add_simulation_arguments, config_from_args, manhattan, load_hourly_weights,
+    merchant_revenue, SPECIFICATION_PDF,
 )
 from src.simulation_parameters import (
     FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION, GROCERY_ITEM_VALUE,
@@ -103,7 +105,7 @@ class DemandTests(unittest.TestCase):
     def test_baseline_populations_and_no_order_agents(self):
         model = fixture_model(1)
         self.assertEqual((model.grid.width, model.grid.height, model.grid.torus), (50, 50, False))
-        self.assertEqual((len(model.drivers), len(model.restaurants), len(model.stores)), (50, 15, 15))
+        self.assertEqual((len(model.drivers), len(model.restaurants), len(model.stores)), (25, 15, 15))
         initial = len(model.agents)
         order = fixture_order(model)
         self.assertEqual(len(model.agents), initial + 1)
@@ -111,16 +113,33 @@ class DemandTests(unittest.TestCase):
         self.assertEqual(order.order_type, OrderType.INTEGRATED)
         self.assertFalse(hasattr(model, "dispatcher"))
 
-    def test_normal_parameters_clamping_and_ceiling(self):
+    def test_preparation_distributions_and_fixed_item_values(self):
         model = fixture_model(1)
-        with patch.object(model, "_normal_nonnegative_integer", side_effect=[15, 30000, 20, 50000]) as draw:
-            order = fixture_order(model)
-        self.assertEqual([c.args for c in draw.call_args_list],
-                         [FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
-                          GROCERY_ITEM_VALUE])
-        self.assertEqual([c.item_value for c in order.components], [30000, 50000])
-        model.rng = Mock(normal=Mock(side_effect=[-2.5, 0, 1.01]))
-        self.assertEqual([model._normal_nonnegative_integer(0, 1) for _ in range(3)], [0, 0, 2])
+        model.rng = Mock(wraps=model.rng)
+        model.rng.normal.side_effect = [4.99, 120.01, 17.1]
+        model.rng.lognormal.return_value = 10.01
+        order = model._create_order()
+        self.assertEqual([call.args for call in model.rng.normal.call_args_list], [FOOD_PREPARATION] * 3)
+        model.rng.lognormal.assert_called_once_with(*GROCERY_PREPARATION)
+        self.assertEqual([c.preparation_duration for c in order.components], [18, 11])
+        self.assertEqual([c.item_value for c in order.components], [50_000, 50_000])
+
+    def test_cli_defaults_to_integrated_and_supports_separated_orders(self):
+        parser = argparse.ArgumentParser()
+        add_simulation_arguments(parser)
+        for args, mode, probability, order_types in (
+            ([], "integrated", 1.0, [OrderType.INTEGRATED]),
+            (["--delivery-mode", "separated"], "separated", 0.0,
+             [OrderType.FOOD_ONLY, OrderType.GROCERY_ONLY]),
+        ):
+            with self.subTest(mode=mode):
+                config = config_from_args(parser.parse_args(args))
+                self.assertEqual((config.delivery_mode, config.p_integration), (mode, probability))
+                model = IntegratedDeliveryModel(config)
+                order = model._create_order()
+                self.assertEqual([o.order_type for o in model.orders.values()], order_types)
+                self.assertEqual({o.request_id for o in model.orders.values()}, {order.request_id})
+                self.assertIsNotNone(model.summary()["store_total_revenue_rp"])
 
 
 class LifecycleTests(unittest.TestCase):
@@ -176,15 +195,15 @@ class LifecycleTests(unittest.TestCase):
     def test_timeout_precedes_matching_at_exact_threshold(self):
         model = fixture_model()
         order = fixture_order(model, duration=100)
-        model.tick_counter = TIMEOUT - 1
+        model.tick_counter = 7
         customer = model.customers[order.customer_id]
         customer.step()
         self.assertEqual(order.status, OrderStatus.AVAILABLE)
-        model.tick_counter = TIMEOUT
+        model.tick_counter = 8
         model.step()
         self.assertEqual(order.status, OrderStatus.CANCELLED)
         self.assertIsNone(order.assigned_driver_id)
-        self.assertEqual(order.cancelled_tick, TIMEOUT)
+        self.assertEqual(order.cancelled_tick, 8)
         self.assertEqual(order.food.cancellation_event, "PREPARATION_STOPPED")
         merchant = model.merchants_by_id[order.food.merchant_id]
         self.assertEqual(merchant.cancellation_kpis, {
@@ -442,6 +461,35 @@ class MatchingMovementFinanceTests(unittest.TestCase):
         self.assertEqual(order.restaurant_to_customer_moves, 5)
         self.assertEqual(order.movement_count, 10)
 
+    def test_nearest_first_locks_both_possible_routes_and_uses_grocery_for_ties(self):
+        for start, first_kind, expected_legs in (
+                ((1, 0), "FOOD", (1, 4, 4)),
+                ((7, 0), "GROCERY", (1, 4, 8)),
+                ((4, 0), "GROCERY", (2, 4, 8))):
+            with self.subTest(start=start):
+                model = fixture_model(1, pickup_order="nearest_first")
+                colocate(model, start)
+                for restaurant in model.restaurants:
+                    model.grid.move_agent(restaurant, (2, 0))
+                for store in model.stores:
+                    model.grid.move_agent(store, (6, 0))
+                order = fixture_order(model, customer_pos=(10, 0))
+                driver = model.drivers[0]
+                driver.step()
+                second_kind = "GROCERY" if first_kind == "FOOD" else "FOOD"
+                self.assertEqual([stop["action"] for stop in driver.remaining_route()],
+                                 [f"{first_kind}_PICKUP", f"{second_kind}_PICKUP", "DELIVER"])
+                for _ in range(25):
+                    model.step()
+
+                first = order.food if first_kind == "FOOD" else order.grocery
+                second = order.grocery if first_kind == "FOOD" else order.food
+                self.assertEqual(order.status, OrderStatus.COMPLETED)
+                self.assertLess(first.handed_over_tick, second.handed_over_tick)
+                self.assertEqual((order.first_pickup_moves, order.store_to_restaurant_moves,
+                                  order.restaurant_to_customer_moves), expected_legs)
+                self.assertEqual(order.billable_distance_km, Decimal(6))
+
     def test_matching_distance_then_fifo_then_id(self):
         model = fixture_model()
         colocate(model)
@@ -529,7 +577,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
         self.assertEqual(order.first_pickup_moves, 7)
         self.assertEqual(model._driver_row(driver)["travel_distance_km"], Decimal("3.5"))
         self.assertEqual(model._driver_row(driver)["operating_cost"], Decimal(1400))
-        self.assertEqual(model._driver_row(driver)["emission_units"], 210)
+        self.assertEqual(model._driver_row(driver)["emission_units"], 147)
         # Unlike Manhattan score plus tuple tie-breaking, Euclidean favors x here.
         model.grid.move_agent(driver, (0, 0))
         model.grid.move_agent(merchant, (4, 3))
@@ -577,9 +625,24 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                     self.assertEqual(Decimal(row["travel_distance_km"]), Decimal("0.5"))
                     self.assertEqual(Decimal(row["billable_distance_km"]), quoted)
                     self.assertEqual(Decimal(row["driver_operating_cost"]), Decimal(200))
-                    self.assertEqual(int(row["emission_units"]), 30)
+                    self.assertEqual(int(row["emission_units"]), 21)
+                    summary = json.loads((destination / "summary.json").read_text())
+                    with (destination / "drivers.csv").open(newline="", encoding="utf-8") as handle:
+                        driver_row = next(d for d in csv.DictReader(handle)
+                                          if int(d["driver_id"]) == driver.unique_id)
+                    with (destination / "kpi_ticks.csv").open(newline="", encoding="utf-8") as handle:
+                        tick = list(csv.DictReader(handle))[-1]
+                    for pollutant, expected in (("co2", "21"), ("co", "0.417"),
+                                                ("nox", "0.0165"), ("pm", "0.00175")):
+                        field = f"emission_g_{pollutant}"
+                        self.assertEqual(Decimal(row[field]), Decimal(expected))
+                        self.assertEqual(Decimal(driver_row[field]), Decimal(expected))
+                        self.assertEqual(Decimal(summary[f"total_{field}"]), Decimal(expected))
+                        self.assertEqual(Decimal(tick[f"total_{field}"]), Decimal(expected))
                     metadata = json.loads((destination / "metadata.json").read_text())
-                    self.assertEqual(metadata["schema_version"], 7)
+                    self.assertEqual(metadata["schema_version"], 11)
+                    self.assertEqual(metadata["baseline"]["emission_factors_g_per_km"],
+                                     {"co2": "42", "co": "0.834", "nox": "0.033", "pm": "0.0035"})
                     self.assertEqual(metadata["financial_parameters"]["delivery_minimum_fee"], "9000")
                     self.assertEqual(metadata["financial_parameters"]["delivery_fee_per_km"], "2250")
                     self.assertEqual(metadata["financial_parameters"]["driver_platform_share"], "0.08")
@@ -616,11 +679,10 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                     model.grid.move_agent(restaurant, (1, 1))
                 for store in model.stores:
                     model.grid.move_agent(store, (3, 1))
-                with patch.object(model, "_normal_nonnegative_integer", side_effect=[0, 30000, 0, 50000]):
-                    order = fixture_order(model, customer_pos=(11, 1))
+                order = fixture_order(model, customer_pos=(11, 1))
                 self.assertEqual(order.billable_distance_km, Decimal(expected_steps) * Decimal("0.5"))
                 self.assertEqual(order.delivery_fee, Decimal(expected_fee))
-                item_total = 30000 if probability == 0 else 80000
+                item_total = FOOD_ITEM_VALUE if probability == 0 else FOOD_ITEM_VALUE + GROCERY_ITEM_VALUE
                 self.assertEqual(order.customer_payment, Decimal(item_total) * Decimal("1.1") + order.delivery_fee)
                 driver = model.drivers[0]
                 driver.step()
@@ -708,7 +770,7 @@ class CancellationKpiTests(unittest.TestCase):
                         tables[name] = list(reader)
                 summary = json.loads((destination / "summary.json").read_text())
                 metadata = json.loads((destination / "metadata.json").read_text())
-                self.assertEqual(metadata["schema_version"], 7)
+                self.assertEqual(metadata["schema_version"], 11)
                 self.assertNotIn("UNRESOLVED", json.dumps([summary, metadata]))
                 self.assertEqual(summary["run_status"], "PARTIAL")
                 for kind, label, expected_value in (("FOOD", "restaurant", 30000),
@@ -875,6 +937,9 @@ class FullRunAndExportTests(unittest.TestCase):
                     if name == "kpi_ticks.csv":
                         self.assertIn("restaurant_preparing_cancelled_units", reader.fieldnames)
                         self.assertIn("store_preparing_cancelled_product_value", reader.fieldnames)
+                        self.assertIn("total_emission_g_pm", reader.fieldnames)
+                    if name == "orders.csv":
+                        self.assertIn("emission_g_pm", reader.fieldnames)
                     self.assertEqual(list(reader), [])
         self.assertEqual(model.tick_counter, 0)
 

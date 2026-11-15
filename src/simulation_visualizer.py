@@ -1,6 +1,6 @@
 """Matplotlib playback of simulation_engine, without independent model logic.
 
-Run: python src/simulation_visualizer.py --p-integration 0.5
+Run: python src/simulation_visualizer.py --delivery-mode separated
 Closing exports the current run, even before its horizon. Reset starts a fresh
 run with identical inputs and seed; an unfinished run is exported before reset.
 """
@@ -74,9 +74,10 @@ class GridVisualizer:
         self.figure = plt.figure(figsize=(14, 9), facecolor="#FFFFFF")
         self.figure.suptitle("Food-Grocery Delivery Simulation", x=0.06, y=0.975,
                              ha="left", fontsize=17, fontweight="bold")
+        mode_label = self.config.delivery_mode or f"pI = {self.config.p_integration:g}"
         self.figure.text(0.06, 0.935,
                          f"{self.config.daily_customers} customers/day  |  {self.config.num_drivers} drivers  |  "
-                         f"pI = {self.config.p_integration:g}  |  seed {self.config.seed}",
+                         f"{mode_label}  |  seed {self.config.seed}",
                          fontsize=10, color="#555555")
         self.axis = self.figure.add_axes((0.055, 0.19, 0.535, 0.70))
         self.info_axis = self.figure.add_axes((0.635, 0.17, 0.345, 0.74))
@@ -118,7 +119,7 @@ class GridVisualizer:
                               handletextpad=0.35, labelspacing=0.65)
         self.clock_text = self.info_axis.text(0, 0.785, "", va="top", fontsize=15, fontweight="bold")
         self.info_text = self.info_axis.text(0, 0.710, "", va="top", family="monospace",
-                                            fontsize=9.1, linespacing=1.3, color="#222222")
+                                            fontsize=9.1, linespacing=1.18, color="#222222")
         self.figure.text(0.06, 0.130,
                          "Solid: active target    Dashed: remaining route    Merchant outline: active components",
                          fontsize=8.2, color="#555555")
@@ -199,8 +200,10 @@ class GridVisualizer:
             f"Ack delay            {n(kpi['mean_acknowledgement_delay_ticks']):>8} min",
             f"Pickup wait F / G    {n(kpi['mean_food_pickup_wait_ticks'])} / {n(kpi['mean_grocery_pickup_wait_ticks'])} min",
             f"Fleet utilization    {n(None if kpi['driver_utilization'] is None else 100 * kpi['driver_utilization']):>8}%",
-            f"Travel / emission    {n(kpi['travel_distance_km'])} km / {kpi['emission_units']:,} u",
-            f"Emission / svc unit  {n(kpi['emission_intensity_per_service_unit']):>8} u",
+            f"Travel               {n(kpi['travel_distance_km']):>8} km",
+            f"CO2 / service unit   {n(kpi['emission_intensity_per_service_unit']):>8} g",
+            f"CO2 {n(kpi['total_emission_g_co2'])} g   CO {n(kpi['total_emission_g_co'], 3)} g",
+            f"NOx {n(kpi['total_emission_g_nox'], 3)} g   PM {n(kpi['total_emission_g_pm'], 5)} g",
             "",
             f"Driver cost       Rp {n(kpi['driver_operating_cost'], 0):>12}",
             f"Driver revenue    Rp {n(kpi['driver_revenue'], 0):>12}",

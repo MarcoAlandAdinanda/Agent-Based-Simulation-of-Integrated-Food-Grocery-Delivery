@@ -14,52 +14,58 @@ Gunakan environment conda `abms` yang sudah tersedia, dari direktori proyek:
 
 ```powershell
 conda activate abms
-python -B src/simulation_engine.py --p-integration 0.5
-python -B src/simulation_visualizer.py --p-integration 0.5
+python -B src/simulation_engine.py
+python -B src/simulation_engine.py --delivery-mode separated
+python -B src/simulation_visualizer.py --delivery-mode integrated
 ```
 
-`0.5` di atas hanya contoh input eksperimen. Secara bawaan `P_INTEGRATION = 0.44`,
-yang berasal dari nilai rata-rata data survei primer,
-di `src/simulation_parameters.py`; argumen CLI dapat menggantinya. Jika nilainya
-diubah menjadi `None`, `--p-integration` menjadi wajib. Gunakan `0` untuk food-only atau `1` untuk seluruh order
-integrated. Setiap order tetap mengandung food, dan tidak ada demand grocery
-terpisah atau penggabungan dua order independen.
+Mode default adalah `integrated`. Seluruh pelanggan membuat satu order gabungan
+food dan grocery. Dengan `--delivery-mode separated`, setiap pelanggan membuat
+dua order yang dicocokkan dan diantar secara independen. Engine dan visualizer
+memakai pilihan mode yang sama. Mode dipilih sekali per run untuk menghindari
+variasi akibat pengacakan integrasi antarpelanggan.
 
 ## Mengubah parameter terpusat
 
 Ubah nilai di `src/simulation_parameters.py` sebelum menjalankan simulasi.
-File tersebut memuat ukuran populasi dan grid, waktu, distribusi durasi dan
-nilai produk, tarif, pajak, biaya, emisi, serta default desain eksperimen.
-`P_INTEGRATION = None` mewajibkan input probabilitas melalui CLI standalone;
-nilai `0.44` saat ini menjadi default CLI lama. Controller eksperimen tidak
-memakai probabilitas tersebut karena menggunakan `delivery_mode` eksplisit.
+File tersebut memuat ukuran populasi dan grid, waktu, distribusi durasi,
+nilai tetap produk, tarif, pajak, biaya, emisi, serta default desain eksperimen.
 Pola permintaan per jam tetap dibaca
 dari `DEFAULT_DEMAND_CSV`, sedangkan total order harian diatur oleh
 `DAILY_CUSTOMERS` atau `--daily-customers`. Restart proses Python setelah
 mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 
-### Eksperimen between-subject 2 x 2 x 2
+| Parameter | Nilai |
+|---|---|
+| Batas pencocokan kurir | 8 menit, pembulatan dari rerata 7,5 menit pada [studi acuan matching](https://doi.org/10.1016/j.trb.2024.103082) |
+| Durasi persiapan food | Normal terpotong pada 5–120 menit, dengan `mu=17` dan `sigma=10` pada distribusi normal asal. [Studi acuan food](https://doi.org/10.3390/urbansci8010017) |
+| Durasi persiapan grocery | Lognormal dengan `mu=2.3029` dan `sigma=0.6806` pada skala log natural menit. Parameter diperoleh dengan metode momen dari statistik waktu pemenuhan per pesanan pada Tabel 6. [Studi acuan grocery](https://doi.org/10.3390/su16104270) |
+| Nilai produk | Rp50.000 per komponen food atau grocery untuk mengendalikan variasi harga |
 
-`src/simulation_experiments.py` menyilangkan tiga faktor kategoris:
+Durasi diambil secara independen per komponen dan dibulatkan ke atas ke menit
+utuh. Pengali durasi default adalah 1,0 untuk kedua komponen.
+
+### Tahap 1 — Faktorial integrated 3 × 3
+
+`src/simulation_experiments.py` menyilangkan dua faktor kategoris.
 
 | Faktor | Level |
 |---|---|
-| `delivery_mode` | `separated`, `integrated` |
-| `store_preference` | `near_customer`, `near_restaurant` |
-| `grocery_order_timing` | `immediate`, `delayed` |
+| `store_selection` | `near_restaurant`, `near_customer`, `no_restriction` |
+| `pickup_order` | `grocery_first`, `food_first`, `nearest_first` |
 
-Delapan skenario (`scenario_id` integer 1--8) dijalankan dengan jumlah replikasi seimbang.
-Seluruh run menggunakan `seed_id` dan random seed global 1--8R tanpa pengulangan
-saat skenario berganti. Jalankan eksperimen dengan:
+Sembilan skenario (`scenario_id` 1–9) dijalankan dengan replikasi seimbang.
+Setiap run memakai `seed_id` yang identik dengan seed aktual, berurutan dari 1
+sampai 9R. Jalankan Tahap 1 dengan perintah berikut.
 
 ```powershell
-python -B src/simulation_experiments.py --replications 30
+python -B src/simulation_experiments.py --replications 30 --output-dir output/experiments/stage1
 ```
 
-Dengan R replikasi terdapat 8R run; 30 replikasi menghasilkan 240 run. Jumlah
-Customer, Driver, Restaurant, dan Store ditahan pada nilai referensi 300, 50, 15,
-dan 15. Prioritas order `nearest`, pickup `grocery_first`, dan pengali persiapan
-1,0 juga tetap.
+Dengan R replikasi terdapat 9R run. Sebanyak 30 replikasi menghasilkan 270 run. Jumlah
+Customer, Driver, Restaurant, dan Store ditahan pada nilai referensi 300, 25, 15,
+dan 15. Order grocery dibuat bersamaan dengan food (`immediate`), prioritas order
+`nearest`, dan pengali persiapan 1,0.
 
 The terminal shows a `tqdm` progress bar: completed
 runs / total runs, elapsed time, estimated remaining time, speed, current
@@ -67,16 +73,33 @@ replication, seed and scenario. It advances after each completed simulation run.
 Progress goes to stderr and the output path is printed on completion. Install dependencies with
 `python -m pip install -r requirements-simulation.txt` if needed.
 
-Setiap eksperimen menulis `experiment_results.csv` dengan 14 kolom yang telah
-ditetapkan dan `metadata.json`. CSV mempunyai satu baris per run; metadata
-menyimpan setiap kombinasi `scenario_id`--`seed_id`. `seed_id` berurutan global
-1--8R dan identik dengan random seed yang digunakan engine. Controller tidak
-menghasilkan file paired, kolom difference, ANOVA, atau uji statistik.
+Tahap 1 menulis `experiment_results.csv` dengan 16 kolom dan `metadata.json`.
+CSV memiliki satu baris per run dengan dua ID, dua faktor dan 12 KPI.
+Gunakan direktori output baru untuk tiap eksekusi. Jika tanpa `--output-dir`,
+controller membuat direktori bertanggal di `output/experiments`.
 
-The definitions and missing-parameter rules are in [the KPI catalog](note/experiment_kpi_groups.md).
+### Tahap 2 — Perbandingan independen
+
+Setelah memilih konfigurasi dari hasil Tahap 1, berikan `metadata.json` dan
+`scenario_id` pilihan. Gunakan hasil Tahap 1 dari parameter model yang berlaku.
+Contoh perintah berikut memakai ID 6 sebagai ilustrasi.
+
+```powershell
+python -B src/simulation_experiments.py --stage-one-metadata output/experiments/stage1/metadata.json --scenario-id 6 --replications 30 --output-dir output/experiments/stage2
+```
+
+Kedua kelompok memakai aturan Store pilihan dan membuat food dan grocery pada
+tick yang sama. Integrated memakai urutan pickup pilihan. Separated membuat dua
+order dengan satu pickup per order. Seed baru dimulai setelah seed terbesar
+Tahap 1, berurutan untuk semua run di kedua kelompok. Tahap 2 menulis CSV dengan
+15 kolom yang terdiri dari dua ID, `delivery_mode`, dan 12 KPI. Metadata
+mencatat konfigurasi pilihan. Analisis dua sampel
+independen dilakukan di luar controller menggunakan hasil Tahap 2.
+
+See [the KPI catalog](note/experiment_kpi_groups.md) for output definitions.
 The engine's optional added-time eligibility measure is the integrated Manhattan
 route minus the food-only route for that Driver/order; this limit is disabled in
-the two-factor experiment. For the tested priority rules,
+both experiment stages. For the tested priority rules,
 `nearest` uses Manhattan distance to the first pickup, then waiting age and ID;
 `oldest` uses waiting age, then pickup distance and ID. Drivers attempt matches
 in the model's shuffled activation order; this is not centralized global
@@ -85,18 +108,16 @@ available for later matching and can still reach the model's existing timeout.
 The legacy movement columns `store_to_restaurant_moves` and
 `restaurant_to_customer_moves` record the inter-merchant and final-to-customer
 legs, respectively, even when food-first reverses which merchant is visited
-first; `first_pickup_moves` always records Driver-to-first-pickup movement.
-Historical 54-cell outputs, including
-`output/experiments/policy_doe_50rep_20261014`, retain their original files, design
-and policy IDs; their IDs must not be interpreted as current `Sxxx`/`Bxxx` IDs.
-The experiment controller no longer accepts `--store-selection`,
-`--pickup-order`, or `--max-extra-service-ticks`; the standalone engine still
-supports these options, `uniform`/nearest Store selection, and `highest_value`
-priority.
+first. `first_pickup_moves` always records Driver-to-first-pickup movement.
+`nearest_first` resolves the first pickup from the Driver's Manhattan distance
+at assignment, with grocery first on ties. That sequence stays fixed for the
+assigned order. The integrated tariff uses Store-to-Restaurant plus
+Restaurant-to-Customer distance for all three pickup policies. The standalone
+engine exposes `nearest_first` via `--pickup-order` and uses `uniform` for the
+same Store policy labelled `no_restriction` in the experiment.
 
-Separated membuat dua order untuk Customer yang sama; integrated membuat satu
-order dua komponen. `delayed` melepas grocery 10 menit setelah food. Definisi
-sembilan variabel dependen dan aturan agregasinya tersedia pada katalog KPI.
+Output faktorial 2 × 2 × 2 dan desain yang lebih lama mengikuti kontrak
+masing-masing ketika dibuat.
 
 Keduanya menerima `--seed` (default 42), `--demand-csv`, dan `--output-dir`.
 Lokasi CSV default ditentukan relatif terhadap proyek, bukan working directory.
@@ -104,9 +125,9 @@ Kolom yang digunakan adalah `hour` dan `avg_demand`; bobot dirata-ratakan per ja
 melintasi seluruh baris hari, kemudian dinormalisasi. CSV default berisi tujuh hari.
 
 The engine and visualizer accept `--daily-customers` (default 300),
-`--num-drivers` (default 50), `--num-restaurants` (default 15), and
+`--num-drivers` (default 25), `--num-restaurants` (default 15), and
 `--num-stores` (default 15), all positive integers. Grid size 50x50,
-23-minute assignment timeout and 1440-tick customer arrival window remain fixed.
+8-minute assignment timeout and 1440-tick customer arrival window remain fixed.
 Use the experiment controller for batch runs.
 
 ## Jarak dan gerak empat arah
@@ -131,9 +152,19 @@ biaya seluruh gerak aktual tetap mengurangi profit Driver.
 Sebaliknya, jarak aktual mencakup seluruh perpindahan yang sudah terjadi,
 termasuk pickup pertama dan perjalanan order yang belum selesai.
 
-Setiap perpindahan bernilai 0,5 km, biaya Rp200, dan emisi 30 g CO2.
-Perjalanan `(0,0)` ke `(3,4)` membutuhkan 7 langkah: 3,5 km, Rp1.400, dan
-210 g CO2. Menunggu tidak menambah jarak/biaya perjalanan/emisi.
+Setiap perpindahan aktual bernilai 0,5 km dan biaya Rp200. Emisi dihitung
+per polutan dari jarak aktual dan faktor emisi sepeda motor.
+
+| Polutan | Faktor (g/km) | Emisi per perpindahan 0,5 km (g) |
+|---|---:|---:|
+| CO₂ | 42 | 21 |
+| CO | 0,834 | 0,417 |
+| NOₓ | 0,033 | 0,0165 |
+| PM | 0,0035 | 0,00175 |
+
+Perjalanan `(0,0)` ke `(3,4)` memerlukan tujuh langkah dengan jarak 3,5 km,
+biaya Rp1.400 dan emisi CO₂ 147 g. Menunggu tidak menambah jarak, biaya
+perjalanan, atau emisi.
 Jumlah langkah bukan total waktu pelayanan karena ada aktivasi claim,
 pickup, transisi state, dan acknowledgement.
 
@@ -213,8 +244,13 @@ sekali saat COMPLETED; `customer_payment` adalah quote, bukan bukti settlement.
 
 Perhitungan uang menggunakan Decimal tanpa pembulatan antara. Uang dalam JSON
 disimpan sebagai string desimal agar presisi terjaga; CSV menyimpan teks desimal
-langsung. Dashboard membulatkan tampilan saja. Emisi dinyatakan dalam gram CO2
-berdasarkan faktor 60 g CO2/km, yaitu 30 g CO2 per perpindahan aktual sejauh 0,5 km.
+langsung. Keempat total emisi dalam gram tersedia pada `summary.json`,
+`kpi_ticks.csv`, dan `experiment_results.csv` dengan nama `total_emission_g_co2`,
+`total_emission_g_co`, `total_emission_g_nox`, dan `total_emission_g_pm`.
+`orders.csv` dan `drivers.csv` melaporkan emisi masing-masing dalam kolom
+`emission_g_co2`, `emission_g_co`, `emission_g_nox`, dan `emission_g_pm`.
+`emission_units` adalah kolom kompatibilitas untuk gram CO₂. Intensitas emisi
+per unit layanan juga berbasis CO₂. Dashboard hanya membulatkan tampilan.
 
 ### KPI pembatalan saat persiapan
 
@@ -241,17 +277,17 @@ menggunakan seluruh event yang sudah terjadi sampai waktu tersebut.
 
 Pembatalan customer mendahului pembaruan merchant: jika pembatalan bertepatan
 dengan tick persiapan selesai dan komponen masih PREPARING, komponen dihitung.
-Rata-rata persiapan baseline adalah sekitar 12,90 menit untuk food dan 31 menit untuk
-grocery, sedangkan timeout 23 menit. KPI ini dapat bernilai nol walaupun ada
-pembatalan READY.
+Komponen yang sudah READY saat pesanan dibatalkan dicatat sebagai peristiwa
+pembuangan atau pengembalian sesuai jenis produknya.
 
 Ini adalah pencatatan nilai produk yang dibatalkan sebagai KPI agen; tidak ada
 mekanisme pembayar, pembayaran kompensasi, atau refund. KPI tidak mengubah
 revenue/profit. Rumus pajak dan revenue tetap mengikuti asumsi model PDF.
 
-Metadata standalone menggunakan `schema_version: 7`; run dengan shared experiment
-scenario menggunakan skema 8. Controller eksperimen terpadu mengekspor 20 CSV
-dalam tiga jenis output dan tidak menghasilkan manifest.
+Metadata standalone menggunakan `schema_version: 11`. Ekspor engine yang
+menggunakan `ExperimentScenario` memakai skema 12. Keduanya mencatat faktor
+emisi pada `baseline.emission_factors_g_per_km`. Controller eksperimen
+menyimpannya bersama parameter model lain di `model_parameters`.
 Field compensation lama pada order,
 komponen, merchant, dan rekap diganti dengan KPI serta kebijakan
 `cancellation_accounting`; status UNRESOLVED untuk compensation tidak dipakai
@@ -267,7 +303,7 @@ membedakan model pada ekspor lama dan baru. Ekspor lama tidak dimigrasikan.
 
 Urutan tick: generate, Customer, Store, Restaurant, Driver, resolve, KPI.
 Driver diacak setiap tick oleh RNG model. Customer membatalkan order AVAILABLE
-tepat 23 menit sejak order dibuat, sebelum matching tick tersebut. Untuk order
+tepat 8 menit sejak order dibuat, sebelum matching tick tersebut. Untuk order
 gabungan, waktu dihitung sejak food dipesan, termasuk saat matching baru
 tersedia setelah grocery dipesan. Order ASSIGNED tidak timeout. Persiapan siap
 pada `created + duration`, termasuk durasi nol.
@@ -291,7 +327,8 @@ simulasi identik; timestamp ekspor dan nama direktori tidak termasuk data terseb
 ```python
 from src.simulation_engine import SimulationConfig, IntegratedDeliveryModel
 
-model = IntegratedDeliveryModel(SimulationConfig(p_integration=0.5, seed=42))
+model = IntegratedDeliveryModel(SimulationConfig(
+    p_integration=1.0, delivery_mode="integrated", seed=42))
 model.step()           # Jalankan tick domain 0.
 view = model.snapshot()  # Salinan data; bukan referensi agen yang bisa diubah.
 summary = model.run()  # Tutup kedatangan pada tengah malam, lalu tuntaskan order.

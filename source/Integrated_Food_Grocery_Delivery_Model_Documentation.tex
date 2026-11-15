@@ -1,5 +1,5 @@
 % Compile from the project root; see source/BUILD_DOCUMENTATION.md.
-% Current-code edition; editable LaTeX source, 28 October 2026.
+% Current-code edition, 15 November 2026.
 \documentclass[10pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
@@ -8,7 +8,7 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,shapes.geometric,positioning,calc}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Manhattan baseline and between-subject 2x2x2 experiment, 5 November 2026}}
+\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Integrated 3x3 factorial and independent delivery comparison, 15 November 2026}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{5pt}
 \setlength{\tabcolsep}{5pt}
@@ -32,39 +32,37 @@
 \begin{center}
 {\Large\bfseries Integrated Food--Grocery Delivery ABM Documentation}\\[4pt]
 Simulation procedure, model specification baseline, agent flowcharts, and interaction matrix\\[3pt]
-{\small Current-code edition: 1 November 2026}\par
+{\small Current-code edition: 15 November 2026}\par
 \end{center}
-The Manhattan matching, tariff distance, four-direction movement and Store--Restaurant--Customer route remain the model baseline. The implemented main experiment is one paired $3^4$ full factorial over daily Customers, Drivers, Restaurants and Stores. Every replication runs 81 food--grocery scenarios and 27 unique food-only controls under one shared seeded day block. Order priority is fixed at nearest; Store selection is fixed at nearest Restaurant, pickup order at grocery-first and the additional-travel limit at none. This documents implemented behavior, not empirical validation or platform policy. The earlier F1--F6 design, export-recovery findings from 8 September 2026 and the 13 September review snapshot are retained as historical evidence.
+Stage 1 tests nine integrated delivery configurations in a full factorial over Store selection and pickup order. Stage 2 compares the selected integrated configuration with separated delivery using independent replications on new seeds. Measured outcomes cover Customer service, Driver performance, Merchant and Platform revenue, and fleet emissions. Earlier experiment designs and review findings are retained as historical evidence.
 
-The unified main experiment is specified in
-Section~\ref{sec:policy-doe}.
+Section~\ref{sec:experiments} specifies both experiment stages.
 
 \begin{longtable}{P{18mm}P{77mm}P{66mm}}
 \caption{Notation and current values used in the simulation procedure}\label{tab:notation}\\
 \toprule Notation & Meaning & Current value / setting\\\midrule\endfirsthead
 \toprule Notation & Meaning & Current value / setting\\\midrule\endhead
-$s$ & Configuration for one model invocation. & $p_I$ (current default 0.44), seed $z$, demand CSV, daily count $Q$ and fleet size $M$.\\
-$\mathcal S$ & Collection of experimental configurations. & Controller builds 729 integrated F1--F6 cells and 27 matched $p_I=0$ controls per replication.\\
-$R_{\rm rep}$ & Independent paired day replications. & Controller default 30; at least two for an interval.\\
-$Z$ & Experimental seed schedule. & Consecutive integers starting at 42 by default; each seed defines one paired day block.\\
+$s$ & Configuration for one model invocation. & Delivery mode (default integrated), seed $z$, demand CSV, daily count $Q$ and fleet size $M$.\\
+$\mathcal S$ & Collection of experimental configurations. & Nine integrated cells in stage 1; two delivery modes in stage 2.\\
+$R_{\rm rep}$ & Independent day replications per condition. & Controller default 30.\\
+$Z$ & Experimental seed schedule. & Consecutive integers starting at 1; stage 2 continues after stage 1.\\
 $z$ & Seed active in the model. & Default 42; nonnegative integer.\\
 $T,t$ & Horizon and domain tick. & $T=1440$; $t=0,\ldots,1439$; 1 tick = 1 minute.\\
-$\tau$ & Unassigned-order timeout. & 23 ticks; evaluated before matching.\\
+$\tau$ & Unassigned-order timeout. & 8 ticks, evaluated before matching.\\
 $E$ & Spatial environment. & Non-toroidal $50\times50$ Mesa MultiGrid.\\
-$\mathcal D$ & Set of Driver agents. & $|\mathcal D|=M$; reference $M_0=50$.\\
+$\mathcal D$ & Set of Driver agents. & $|\mathcal D|=M$; reference $M_0=25$.\\
 $\mathcal R$ & Set of Restaurant agents. & $|\mathcal R|=15$.\\
 $\mathcal G$ & Set of Store agents. & $|\mathcal G|=15$.\\
-$c,o$ & Customer and its unique Order. & $Q$ Customers/day; reference $Q_0=300$; one food-containing order each.\\
-$I_o,p_I$ & Integration indicator and probability. & $I_o\sim\mathrm{Bernoulli}(p_I)$; $p_I\in[0,1]$; current CLI default $0.44$.\\
+$c,o$ & Customer and one of its operational orders. & $Q$ Customers/day, reference $Q_0=300$. Each Customer requests food and grocery.\\
 $b_o$ & Creation tick of order $o$. & Timestamp used in $t-b_o$.\\
-$d,m$ & Activated Driver and first pickup Merchant. & Restaurant for food-only; Store for integrated.\\
+$d,m$ & Activated Driver and first pickup Merchant. & The sole Merchant of a separated order or the first stop of an integrated order.\\
 $D(a,b)$ & Manhattan distance in orthogonal grid steps. & $|x_a-x_b|+|y_a-y_b|$.\\
 $D_{d,o}$ & Matching distance to first Merchant. & $D(d,m)$, then FIFO, then order ID.\\
 $(x_a,y_a)$ & Coordinates of agent $a$. & Integers 0--49 on each axis.\\
 $L_o$ & Billable distance in km. & Merchant-to-Customer legs only; see \S1.16.\\
-$C_o^F,C_o^G$ & Food and grocery item values in rupiah. & Nonnegative integer draws; $C_o^G=0$ for food-only.\\
+$C_o^F,C_o^G$ & Food and grocery item values in rupiah. & Rp50,000 per component present.\\
 $\alpha_D$ & Platform share of the delivery fee. & Fixed at $0.08$ for every completed order.\\
-$\alpha_M$ & Platform share of gross Merchant proceeds. & Baseline assumption $0.1781025273$, common to Restaurants and Stores.\\
+$K_{m,o}$ & Modeled commission deducted from Merchant proceeds. & $0.1801\times1.11\times C_o^m\times(1-0.02)$.\\
 $N_d^{\rm move}$ & Actual cell changes by Driver $d$. & Includes travel to the first pickup.\\
 \bottomrule
 \end{longtable}
@@ -72,7 +70,7 @@ $N_d^{\rm move}$ & Actual cell changes by Driver $d$. & Includes travel to the f
 \clearpage
 \textbf{Algorithm 1: Integrated Food--Grocery Delivery Simulation Procedure}
 
-This algorithm describes one model invocation. The separate \controller{} executes the outer loop over paired day blocks and the configured full-factorial conditions in \S\ref{sec:experiments}. The named stages below correspond to \code{IntegratedDeliveryModel.step}; the domain clock is \code{tick_counter}, not Mesa's internal step count. The listed random draws apply to a standalone invocation; a controller run reads equivalent values from its pre-drawn scenario. Pseudocode line numbers are local to this edition, not Python line numbers.
+This algorithm describes a model invocation. The separate \controller{} executes the outer loop over independent days and the conditions in \S\ref{sec:experiments}. The named stages below correspond to \code{IntegratedDeliveryModel.step}. The domain clock is \code{tick_counter}. The listed random draws apply to a standalone invocation; a controller run reads equivalent values from its pre-drawn scenario.
 
 \small
 \begingroup
@@ -80,7 +78,7 @@ This algorithm describes one model invocation. The separate \controller{} execut
 \begin{longtable}{@{}r P{158mm}@{}}
 \toprule Line & Procedure\\\midrule\endfirsthead
 \toprule Line & Algorithm 1 (continued)\\\midrule\endhead
-\al{0}{\textbf{Input:} $p_I$ (current default 0.44), seed $z$ (default 42), demand CSV, $Q$ (default 300), $M$ (default 50).}
+\al{0}{\textbf{Input:} Delivery mode (default integrated), seed $z$ (default 42), demand CSV, $Q$ (default 300), $M$ (default 25).}
 \al{0}{Validate configuration; initialize model RNG using $z$ and non-toroidal MultiGrid.}
 \al{0}{Initialize and uniformly place Drivers, then Restaurants, then Stores.}
 \al{0}{Initialize empty Customer, order-history, active-order and KPI collections.}
@@ -90,23 +88,18 @@ This algorithm describes one model invocation. The separate \controller{} execut
 \al{1}{\textbf{Generate Customers and Orders}}
 \al{1}{\textbf{for each} scheduled Customer at $t$ \textbf{do}}
 \al{2}{Create Customer at a uniformly drawn grid position.}
-\al{2}{Draw $I_o\sim\mathrm{Bernoulli}(p_I)$; choose Restaurant uniformly.}
-\al{2}{If integrated, independently choose Store uniformly.}
-\al{2}{Draw food preparation duration, then food item value.}
-\al{2}{If integrated, draw grocery preparation duration, then grocery item value.}
+\al{2}{Choose Restaurant uniformly and Store according to the configured selection policy.}
+\al{2}{Draw food and grocery preparation durations independently. Set each component value to Rp50,000.}
 \al{2}{Create component records in \st{PREPARING}; attach them to their Merchants.}
-\al{2}{Create one \st{AVAILABLE} order; link Customer, food, and optional grocery.}
-\al{2}{Calculate Manhattan billable distance, delivery-fee quote, tax, and customer-payment quote.}
-\al{2}{Retain order in both historical and active order collections.}
+\al{2}{Create one combined \st{AVAILABLE} order in integrated mode or two single-component orders in separated mode. Link each to the same Customer.}
+\al{2}{For each order, calculate Manhattan billable distance, delivery-fee quote, tax, and customer-payment quote. Retain the order in historical and active collections.}
 \al{1}{\textbf{end for}}
 \al{1}{\textbf{Update Customers}}
 \al{1}{\textbf{for each} active Customer \textbf{do}}
-\al{2}{Read its shared order status and assignment reference.}
-\al{2}{If assignment reference exists, set Customer to \st{IN_SERVICE}.}
-\al{2}{Otherwise, if order is \st{AVAILABLE} and $t-b_o\ge23$:}
-\al{3}{Set order \st{CANCELLED}, record cancellation tick, set Customer \st{EXIT}.}
-\al{2}{If order is \st{DELIVERED}:}
-\al{3}{Set order \st{COMPLETED}, record completion tick, set Customer \st{EXIT}.}
+\al{2}{For each order, read its status and assignment reference. An assigned order puts the Customer \st{IN_SERVICE}.}
+\al{2}{If the order is unassigned and \st{AVAILABLE} with $t-b_o\ge8$, set it to \st{CANCELLED} and record the cancellation tick.}
+\al{2}{If the order is \st{DELIVERED}, set it to \st{COMPLETED} and record the completion tick.}
+\al{2}{Set Customer to \st{EXIT} when all expected orders are terminal.}
 \al{1}{\textbf{end for}}
 \al{1}{\textbf{Update all Stores, then all Restaurants, in initialization order}}
 \al{1}{\textbf{for each} Merchant and each of its component records \textbf{do}}
@@ -130,7 +123,7 @@ This algorithm describes one model invocation. The separate \controller{} execut
 \al{3}{Rank by $(D_{d,o},b_o,\mathrm{order\_id})$; immediately claim the minimum.}
 \al{3}{Set order \st{ASSIGNED}, assignment tick and Driver reference.}
 \al{3}{Set Driver's current order; increment busy ticks by one.}
-\al{3}{Enter \st{GROCERY_TRAVEL} if integrated, otherwise \st{FOOD_TRAVEL}.}
+\al{3}{Lock the pickup sequence and enter the first Merchant's travel state.}
 \al{3}{End this activation without moving.}
 \al{2}{\textbf{else}}
 \al{3}{Increment busy ticks by one.}
@@ -139,9 +132,9 @@ This algorithm describes one model invocation. The separate \controller{} execut
 \al{4}{Move if cell changes; increment Driver and corresponding order-leg movement counts.}
 \al{4}{If target is reached, enter corresponding pickup state and record arrival tick.}
 \al{3}{\textbf{else if} initial state is \st{GROCERY_PICKUP}:}
-\al{4}{If grocery is \st{HANDED_OVER}, enter \st{FOOD_TRAVEL}; otherwise add one grocery wait tick.}
+\al{4}{On handover, enter the next travel state or \st{DELIVER}; otherwise add one grocery wait tick.}
 \al{3}{\textbf{else if} initial state is \st{FOOD_PICKUP}:}
-\al{4}{If food is \st{HANDED_OVER}, enter \st{DELIVER}; otherwise add one food wait tick.}
+\al{4}{On handover, enter the next travel state or \st{DELIVER}; otherwise add one food wait tick.}
 \al{3}{\textbf{else if} initial state is \st{DELIVER}:}
 \al{4}{Use the same four-direction Euclidean rule toward Customer; count an actual movement if made.}
 \al{4}{If Customer location is reached, require all components \st{HANDED_OVER}.}
@@ -158,7 +151,7 @@ This algorithm describes one model invocation. The separate \controller{} execut
 \al{2}{Remove order from active collection; retain order and component histories.}
 \al{1}{\textbf{end for}}
 \al{1}{\textbf{Record outputs}: calculate cumulative KPI row for $t$ and $t+1$ elapsed ticks.}
-\al{1}{Append KPI row; increment domain clock; stop running when elapsed ticks reach 1440.}
+\al{1}{Append KPI row and increment the clock. After arrivals close, stop once all orders resolve.}
 \al{0}{\textbf{end for}}
 \al{0}{Return summary. CLI exports seven files; direct \code{run()} does not export.}
 \al{0}{Do not drain, extend the horizon, or force unfinished orders to terminal states.}
@@ -173,11 +166,11 @@ This algorithm describes one model invocation. The separate \controller{} execut
 This section preserves the original subsection structure while resolving implementation choices against the reviewed code. Fixed baseline constants, required experiment inputs, and unimplemented extensions are distinguished explicitly.
 
 \subsection{Simulation Time and Activation Order}
-One tick represents one minute. The fixed horizon is $T=1440$: tick 0 is 00:00, tick 60 is 01:00, and tick 1439 is 23:59. After the last tick, active orders remain active; there is no drain, forced cancellation, or revenue settlement for unacknowledged deliveries.
+One tick represents one minute. The arrival window is $T=1440$: tick 0 is 00:00, tick 60 is 01:00, and tick 1439 is 23:59. After the last arrival tick, active orders continue through normal pickup, delivery, settlement or cancellation until the system is empty.
 
 The exact order is: generate Customers/Orders; activate Customers; activate all Stores; activate all Restaurants; activate a randomly permuted sequence of Drivers; resolve terminal orders; record KPIs; increment \code{tick_counter}. Customer and Merchant iteration follows insertion order. The NumPy model RNG generates a new Driver permutation every tick, even if no orders are available.
 
-The default seed is 42. In a standalone invocation, initialization places Drivers, Restaurants and Stores before drawing minute-slot remainders. One shared model RNG drives placements, integration, Merchant selection, Normal draws, demand allocation and Driver shuffling. In a paired experiment, these inputs and tick-specific Driver permutations come from the same pre-drawn day for every condition in one replication. The same seed alone does not guarantee matched inputs in standalone runs or identical results across different input bytes or dependency versions.
+The standalone seed defaults to 42. In a standalone invocation, initialization places Drivers, Restaurants and Stores before drawing minute-slot remainders. One model RNG drives placements, Merchant selection, preparation draws, demand allocation and Driver shuffling. In the current experiment these inputs and tick-specific Driver permutations come from one pre-drawn day per unique seed.
 
 Customers cancel at the exact timeout before Drivers can match in that tick. Merchants act before Drivers arrive, so arrival at tick $t$ cannot receive handover until at least $t+1$. Customer acknowledgement likewise follows delivery by one tick, provided that next tick exists.
 
@@ -187,7 +180,7 @@ The environment is a non-toroidal $50\times50$ \code{MultiGrid}, with coordinate
 \subsection{Agent Population}
 \begin{center}\begin{tabular}{P{27mm}P{23mm}P{108mm}}
 \toprule Agent & Reference count & Lifecycle / composition\\\midrule
-Driver & $M_0=50$ & Configurable positive integer $M$; permanent for the full horizon; one operational order at a time.\\
+Driver & $M_0=25$ & Configurable positive integer $M$; permanent for the full horizon; one operational order at a time.\\
 Restaurant & 15 & Permanent and stationary.\\
 Store & 15 & Permanent and stationary; count is an explicit modeling assumption because the food-delivery records do not supply it.\\
 Customer & $Q_0=300$/day & Configurable positive integer $Q$; generated dynamically; exits after \st{COMPLETED} or \st{CANCELLED}.\\\bottomrule
@@ -206,15 +199,15 @@ The default CSV contains seven days. Custom CSVs need not contain exactly seven 
 
 Allocate $Qq_h$ using floors and the largest-remainder method; equal remainders favor the earlier hour. For hourly count $n_h$, assign $\lfloor n_h/60\rfloor$ Customers to every minute and add one to $n_h\bmod60$ distinct minute slots selected by the model RNG. The schedule always has 1440 entries summing to $Q$, and multiple Customers may spawn in one tick.
 
-\subsection{Food-Only and Integrated Orders}
-Each Customer creates exactly one Order, containing food and optionally grocery:
-\[I_o\sim\mathrm{Bernoulli}(p_I),\qquad p_I\in[0,1].\]
-The current centralized default is $p_I=0.44$; setting it to \code{None} makes the CLI input mandatory. The value is an experiment setting rather than an empirically calibrated estimate. $p_I=0$ creates only food-only orders; $p_I=1$ creates only integrated orders. A Restaurant is selected uniformly from all 15 Restaurants. For integrated orders, the standalone/default rule selects a Store using the pre-drawn uniform index. Controller conditions can instead select the Store nearest to the Restaurant or nearest to the Customer using Manhattan distance with stable Store-order tie breaking. Selection does not model capacity, inventory, acceptance or price choice.
-In controller runs, a fixed uniform variate $U_o$ is stored for each potential order and $I_o(p_I)=\mathbf 1\{U_o<p_I\}$. Potential Store and grocery attributes are pre-drawn for pairing, but are not instantiated as demand, components, revenue or travel when $I_o=0$. The $p_I=0$ condition therefore contains no independent grocery orders.
+\subsection{Integrated and Separated Orders}
+The simulator defaults to integrated mode for all Customers. The CLI flag \code{--delivery-mode} selects \code{integrated} or \code{separated} for the entire run and removes variation from randomly mixing modes. Separated mode creates one food order and one grocery order for each Customer. Integrated mode creates one order with both components. The controller also sets a mode explicitly as described in Section~\ref{sec:experiments}. Historical direct Python calls with \code{delivery_mode=None} use the Bernoulli food-only/integrated policy specified by \code{p_integration}.
+
+A Restaurant is selected uniformly from all 15 Restaurants. The default Store selection is uniform. The alternative rules select the Store nearest to the Restaurant or nearest to the Customer by Manhattan distance, breaking ties by lowest Store index. The physical route depends on the pickup policy.
 \[
 \begin{aligned}
 \text{FOOD\_ONLY:}&\quad\text{Restaurant}\rightarrow\text{Customer},\\
-\text{INTEGRATED:}&\quad\text{Store}\rightarrow\text{Restaurant}\rightarrow\text{Customer}.
+\text{GROCERY\_ONLY:}&\quad\text{Store}\rightarrow\text{Customer},\\
+\text{INTEGRATED:}&\quad\text{First Merchant}\rightarrow\text{Second Merchant}\rightarrow\text{Customer}.
 \end{aligned}
 \]
 Integration is decided at creation; it never combines two independently generated orders. The Driver also travels from its current position to the first Merchant, a leg included in cost and emissions but excluded from the delivery-fee distance.
@@ -226,9 +219,9 @@ with the alternative $\st{AVAILABLE}\rightarrow\st{CANCELLED}$.
 Component statuses are \st{PREPARING}, \st{READY}, \st{HANDED_OVER} and \st{CANCELLED}. A component can be cancelled from \st{PREPARING} or \st{READY}; handed-over records are terminal. These are distinct from the Merchant's derived agent state. \code{active_orders} contains available, assigned and delivered orders; \code{orders} retains all history.
 
 \subsection{Driver Matching / Check Order}
-There is no Dispatcher. Each activated \st{IDLE} Driver searches all active \st{AVAILABLE} orders and accepts its selected order deterministically. The first pickup Merchant $m$ is the Restaurant for food-only and the Store for integrated orders. Rank candidates lexicographically by
+Each activated \st{IDLE} Driver searches active \st{AVAILABLE} orders. The first pickup Merchant $m$ is the order's sole Merchant or the first stop under the integrated pickup policy. Under \code{nearest_first}, compare Stores and Restaurants already assigned to the candidate order by Manhattan distance from the Driver. The Store wins a tie. With \code{nearest} priority, rank candidates lexicographically by
 \[\bigl(D_{d,o},b_o,\mathrm{order\_id}\bigr),\qquad D_{d,o}=|x_d-x_m|+|y_d-y_m|.\]
-Assignment updates shared status immediately, so a later Driver in the same tick cannot claim that order. Ties are resolved by creation tick (FIFO), then smallest order ID. Claiming consumes the activation; travel begins on a later tick.
+Assignment records the first stop for the rest of the order and updates shared status immediately. Ties are resolved by creation tick (FIFO), then smallest order ID. Claiming consumes the activation; travel begins on a later tick.
 
 \subsection{Driver Movement}
 In a travel branch, evaluate the four orthogonal neighbors and current cell (Von Neumann neighborhood), retaining positions inside the non-toroidal grid. For current position $(x,y)$, candidates are $(x-1,y)$, $(x+1,y)$, $(x,y-1)$, $(x,y+1)$ and $(x,y)$. Choose the candidate $p$ minimizing the squared Euclidean score to target $t$:
@@ -237,7 +230,7 @@ Coordinate tuple $(x,y)$ breaks a tie deterministically. Squaring preserves the 
 \[N^{\rm move}(a,b)=|x_a-x_b|+|y_a-y_b|,\qquad 1\text{ actual step}=0.5\text{ km}.\]
 For an unobstructed leg, this is the movement count, not total service duration. Claim, state transitions, pickup and acknowledgement introduce additional activations. Even a zero-distance leg uses its travel branch to recognize arrival. Every actual orthogonal step uses the same modeled length, consistent with the conceptual 30 km/h speed. Stationary activations add no travel distance.
 
-For example, $(0,0)\rightarrow(3,4)$ requires seven moves: 3.5 km, Rp1,400 operating cost and 420 emission model units. From $(49,49)$ toward $(0,0)$, equal Euclidean scores are resolved to $(48,49)$. This is an unobstructed orthogonal-road abstraction, not a measured street network. The former diagonal baseline required four moves for the first example. Changing the baseline can change matching, travel/service duration, tariff and delivered-order counts; no legacy mode is exposed.
+For example, $(0,0)\rightarrow(3,4)$ requires seven moves, which cover 3.5 km, cost Rp1,400 and emit 147 g of CO$_2$. From $(49,49)$ toward $(0,0)$, equal Euclidean scores are resolved to $(48,49)$. This is an unobstructed orthogonal-road abstraction, not a measured street network. The former diagonal baseline required four moves for the first example. Changing the baseline can change matching, travel/service duration, tariff and delivered-order counts; no legacy mode is exposed.
 
 \subsection{Driver States and State Execution}
 The Driver states are \st{IDLE}, \st{GROCERY_TRAVEL}, \st{GROCERY_PICKUP}, \st{FOOD_TRAVEL}, \st{FOOD_PICKUP}, and \st{DELIVER}. Only the branch active at the beginning of an activation executes. A Driver can hold one operational order; it clears \code{current_order_id} immediately upon delivery and becomes idle. The delivered Order retains \code{assigned_driver_id} as historical attribution.
@@ -245,13 +238,14 @@ The Driver states are \st{IDLE}, \st{GROCERY_TRAVEL}, \st{GROCERY_PICKUP}, \st{F
 At the next tick the Driver may claim another order before the previous order is resolved. Resolution clears a Driver's current reference only if it still points to the order being resolved, protecting a new assignment. Historical assignment IDs are never erased during normal resolution.
 
 \subsection{Preparation Time}
-Draw once per component, independently of other component draws:
+Draw independent base preparation durations in minutes:
 \[
-p_{R,o}=\left\lceil\max\{0,\mathcal N(12.9028672628,4.0083718821^2)\}\right\rceil,
-\qquad
-p_{G,o}=\left\lceil\max\{0,\mathcal N(31,19^2)\}\right\rceil.
+X_F\sim\mathcal N(17,10^2)\mid 5\le X_F\le120,
+\qquad \ln X_G\sim\mathcal N(2.3029,0.6806^2).
 \]
-Durations are in ticks. Planned readiness is $b_o+p_{m,o}$. If not cancelled, a \st{PREPARING} component becomes ready on the first Merchant activation with $t\ge b_o+p_{m,o}$. Duration zero permits readiness in the creation tick. \code{ready_tick} is the observed event; \code{planned_ready_tick} remains defined even for a cancelled component.
+The food parameters follow \href{https://doi.org/10.3390/urbansci8010017}{Urban Science, Table 3}. Food samples outside the interval are redrawn. The grocery parameters use a method-of-moments lognormal fit to the per-order fulfillment time in \href{https://doi.org/10.3390/su16104270}{Sustainability, Table 6} (mean 12.61 minutes, standard deviation 9.68 minutes). The grocery lognormal parameters are on the natural-log scale.
+
+The engine rounds base draws up to whole minutes, applies the component's preparation multiplier (default 1.0), then rounds up again. Planned readiness is the component creation tick plus its resulting duration $p_{m,o}$. A non-cancelled \st{PREPARING} component becomes ready on the first Merchant activation at or after that tick. \code{ready_tick} is the observed event. \code{planned_ready_tick} remains defined for a cancelled component.
 
 \subsection{Multiple-Order Merchant Representation}
 The Merchant agent state is derived from its records:
@@ -268,17 +262,17 @@ A handover requires all of the following:
 \item The assigned Driver exists and its current order ID matches this order.
 \item Driver and Merchant occupy the same actual grid cell.
 \item Driver state is \st{GROCERY_PICKUP} at a Store or \st{FOOD_PICKUP} at a Restaurant.
-\item For integrated food, grocery is already \st{HANDED_OVER}.
+\item The component is first among the remaining stops in the assigned pickup sequence.
 \end{itemize}
 Merchant activation posts the handover. Later in that tick, the Driver pickup branch sees the flag and changes state without moving. Arrival alone is insufficient because the Merchant has already acted earlier in the arrival tick.
 
 \subsection{Customer Behavior}
-Customer states are \st{WAITING}, \st{IN_SERVICE} and \st{EXIT}. A Customer reads its shared Order status and assignment reference; it does not inspect Driver coordinates or preparation progress. Assignment is first observed on the Customer activation following the claim. A delivered order becomes completed on the next Customer activation. This records the completion tick, sets \st{EXIT}, and triggers later settlement/removal in the same domain tick.
+Customer states are \st{WAITING}, \st{IN_SERVICE} and \st{EXIT}. A Customer reads the status and assignment reference of each of its orders. Assignment is first observed on the Customer activation following the claim. A delivered order becomes completed on the next Customer activation, which records the completion tick and triggers later settlement and removal in the same domain tick. The Customer exits once all expected orders are completed or cancelled.
 
 \subsection{Timeout and Cancellation}
 Cancellation occurs only when
-\[t-b_o\ge23,\qquad d_o=\varnothing,\qquad u_o=\st{AVAILABLE}.\]
-Assigned orders never timeout, even if total service time exceeds 23 minutes. Customer cancellation precedes Merchant readiness checks. If cancellation coincides with planned readiness while status is still \st{PREPARING}, the event is preparation stopped.
+\[t-b_o\ge8,\qquad d_o=\varnothing,\qquad u_o=\st{AVAILABLE}.\]
+Eight minutes is the whole-minute threshold obtained by rounding the 7.5-minute mean food-requester matching patience assumed in \href{https://doi.org/10.1016/j.trb.2024.103082}{the dispatch-menu study}. It is measured from order creation. In separated mode this applies to each order individually. Assignment ends exposure to the timeout. Customer cancellation precedes matching and Merchant readiness checks. If cancellation coincides with planned readiness while status is still \st{PREPARING}, the event is preparation stopped.
 \begin{center}\begin{tabular}{P{35mm}P{52mm}P{71mm}}
 \toprule Status when cancelled & Recorded event & Accounting treatment\\\midrule
 \st{PREPARING} (either kind) & \code{PREPARATION_STOPPED} & One cancelled unit and full component item value in Merchant cancellation KPIs.\\
@@ -289,20 +283,21 @@ For Merchant $m$, define the historical set $\mathcal C_m^{\rm stop}$ of compone
 \[U_m^{\rm cancel}=|\mathcal C_m^{\rm stop}|,\qquad V_m^{\rm cancel}=\sum_{c\in\mathcal C_m^{\rm stop}}\mathrm{item\_value}_c.\]
 The exported fields are \code{preparing_cancelled_units} and \code{preparing_cancelled_product_value}. One food/grocery component counts as one unit, including a zero-value product. Value is rupiah before tax, fees and commissions. Food and grocery components are evaluated independently. Repeated reads or exports do not increment the values; they are derived from terminal events. Restaurant and Store aggregates are separate.
 
-These are product-value accounting KPIs, with no payer, compensation payment, refund, inventory replenishment or revenue/profit posting. READY cancellation events remain records, not an inventory or waste-cost model. Compensation is not an unresolved active field in standalone schema 7 or paired-scenario schema 8. The timeout is 23 minutes, while grocery preparation has mean 31 minutes, so PREPARING cancellation KPIs are expected to be especially relevant for unassigned integrated orders.
+These product-value accounting KPIs record cancelled preparation. READY cancellation events are recorded independently. Revenue and profit are posted at settlement of completed orders.
 
-\subsection{Price Generation}
-Food and integrated grocery item values are
-\[
-C_o^F=\left\lceil\max\{0,\mathcal N(33760,4418^2)\}\right\rceil,
-\quad C_o^G=\left\lceil\max\{0,\mathcal N(42491,29634^2)\}\right\rceil.
-\]
-For food-only orders $C_o^G=0$. Clamping negative draws and taking the ceiling are modeling conventions, not calibrated empirical facts. Within creation, food duration/value are drawn before grocery duration/value.
+\subsection{Fixed Item Values}
+Food and grocery each have a value of Rp50,000 per component. Fixing both values controls price variation across Customers and delivery modes. The resulting product subtotal is Rp100,000 for an integrated order or Rp50,000 for each separated order.
 
 \subsection{Tax, Customer Payment, and Delivery Fee}
-Let $r_o$, $g_o$, and $c_o$ be Restaurant, Store, and Customer positions. The implemented billable distance is
-\[L_o=0.5\bigl[D(r_o,c_o)+I_oD(g_o,r_o)\bigr]\quad\text{km},\]
-where $D$ is Manhattan distance in grid steps and the Store term is used only for integrated orders. Driver-to-first-Merchant travel is excluded. This is a quote calculated at order creation from stationary endpoint coordinates.
+Let $r_o$, $g_o$, and $c_o$ be Restaurant, Store, and Customer positions. The implemented billable distance in kilometers is
+\[
+L_o=0.5\begin{cases}
+D(r_o,c_o) & \text{food order},\\
+D(g_o,c_o) & \text{grocery order},\\
+D(g_o,r_o)+D(r_o,c_o) & \text{integrated order}.
+\end{cases}
+\]
+Here $D$ is Manhattan distance in grid steps. The integrated quote uses the Store--Restaurant--Customer distance for every pickup policy. The quote uses stationary endpoint coordinates at creation. Actual Driver movement is recorded separately for cost and emissions.
 \[
 C_o=C_o^F+C_o^G,\qquad \mathrm{Tax}_o=0.10C_o,\qquad
 F_o^{\rm del}=\max\{9000,2250L_o\},
@@ -310,9 +305,20 @@ F_o^{\rm del}=\max\{9000,2250L_o\},
 \[P_o=C_o+\mathrm{Tax}_o+F_o^{\rm del}.\]
 There is no ceiling to whole billed kilometers. Distances through 4 km are covered by the Rp9,000 minimum; for example, $L_o=2.5$ gives Rp9,000 and $L_o=5$ gives Rp11,250. Rp9,000 and Rp2,250/km are the midpoints of the Zone I ranges in Indonesian Ministry of Transportation Decision KP 667/2022. They are used as a generic app-based motorcycle-service proxy, not as a verified GrabFood or other platform tariff. \code{customer_payment} is a quote, including on unfinished or cancelled orders; \code{settled_customer_payment} sums quotes only for settled completed orders.
 
-\subsection{Driver Operating Cost and Emission}
-At Rp400/km and 0.5 km/orthogonal step, each actual cell change costs Rp200. Tailpipe emission is 30 grams CO$_2$ per actual step, using the scenario factor of 60 grams/km. Movement costs and emissions include travel to the first pickup and all later legs, even for orders unfinished at the horizon. Waiting and idling generate no modeled emissions or movement costs. Thus
-\[\mathrm{distance}_d=0.5N_d^{\rm move},\quad \mathrm{cost}_d=200N_d^{\rm move},\quad \mathrm{emission}_d=30N_d^{\rm move}.\]
+\subsection{Driver Operating Cost and Emissions}
+Each actual cell change covers 0.5 km and costs Rp200. Each motorcycle uses the following fixed emission factors.
+
+{\centering\begin{tabular}{lrr}
+\toprule Pollutant & g/km & g per 0.5 km movement\\\midrule
+CO$_2$ & 42 & 21\\
+CO & 0.834 & 0.417\\
+NO$_x$ & 0.033 & 0.0165\\
+PM & 0.0035 & 0.00175\\\bottomrule
+\end{tabular}\par}
+
+Travel to the first pickup and all later legs counts, including travel on orders still in progress. Waiting and idling add zero cost and emissions. For Driver $d$ and pollutant $p$ with factor $f_p$,
+\[D_d=0.5N_d^{\rm move},\qquad \mathrm{cost}_d=200N_d^{\rm move},\qquad E_{d,p}=D_d f_p.\]
+Fleet emissions for $p$ total $\sum_d E_{d,p}$ grams.
 
 \subsection{Revenue and Profit}
 For each completed order and Merchant component, the implemented equations remain
@@ -321,14 +327,14 @@ G_{m,o}=(1+0.10)C_o^m,\qquad
 R_{d,o}=(1-\alpha_D)F_o^{\rm del}=0.92F_o^{\rm del},
 \]
 \[
-R_{m,o}=(1-\alpha_M)G_{m,o}=0.8218974727G_{m,o}
-=0.90408722C_o^m,
+K_{m,o}=0.1801\times1.11\times C_o^m\times(1-0.02),
+\qquad R_{m,o}=G_{m,o}-K_{m,o}=0.90408722C_o^m,
 \]
 \[R_{p,o}=P_o-R_{d,o}-\sum_{m\in M_o}R_{m,o},\qquad
 \Pi_d=\sum_oR_{d,o}-200N_d^{\rm move}.\]
 The Driver share is fixed at 92 percent for every order, so the Platform retains 8 percent of the delivery fee. This implements the study's constant-share policy using Grab Indonesia's statement that its Driver-partner commission is at most 8 percent from 1 July 2026; the model deliberately applies the maximum uniformly and does not implement transaction-level exceptions. See the \href{https://www.grab.com/id/en/press/others/perkuat-keselamatan-transportasi-online-grab-kementerian-perhubungan-dan-aisi-latih-1-052-mitra-pengemudi-untuk-berkendara-aman-di-lima-kota/}{Grab Indonesia announcement}.
 
-Grab's public Merchant terms confirm that a service fee is deducted but place its percentage in Merchant-specific commercial terms rather than publishing one universal GrabFood/GrabMart rate. The common $\alpha_M=0.1781025273$ is therefore an explicit modeling assumption for both Restaurants and Stores, chosen to preserve the preceding specification's effective settlement while replacing its composite expression with one auditable share of gross Merchant proceeds. It is not presented as an official Grab tariff. See the \href{https://www.grab.com/id/merchant/food/merchant-terms/}{GrabMerchant terms}. Platform revenue remains the residual of customer payment after Driver and Merchant shares; it is revenue, not Platform profit. Settlement occurs once in resolution after \st{COMPLETED}; a guard prevents repeated posting. The historical assigned Driver receives the credit even if it has claimed another order. An order delivered at tick 1439 remains unacknowledged and receives no revenue in that run.
+The commission rate, multiplier and reduction are shared modeling assumptions for Restaurants and Stores. The effective deduction is approximately 17.8103 percent of gross Merchant proceeds and is also recorded in metadata. Platform revenue is the residual of customer payment after Driver and Merchant payments. Settlement occurs once in resolution after \st{COMPLETED} and credits the assigned Driver even if that Driver has since claimed another order.
 
 Money is calculated with \code{Decimal} and no explicit intermediate rounding; display formatting alone rounds. JSON serializes Decimal values as strings and CSV as decimal text. The engine computes Driver profit; it does not model Merchant or Platform costs or their profits. These equations remain modeling assumptions requiring independent empirical validation.
 
@@ -363,13 +369,13 @@ both are unobserved at $e=0$. Claim, travel, pickup and delivery activations cou
 Cancellation units/value, disposal, return and preparation-stopped events are cumulative. Terminal components remain in records. Current component-status counts and current active-Merchant counts are separate from those historical event measures.
 
 \subsection{Open Parameters and Policies}
-The empirical value $p^*$, reference daily count $Q_0$, reference fleet size $M_0$, two sensitivity grids, replication count and seed start remain experiment-design inputs. One engine invocation accepts one $p_I$, $Q$, $M$ and seed; the controller executes batches without changing the established Store-first route. Merchant selection, CSV mapping and integrated tariff distance are implemented choices, described above. Compensation payments, behavioral rejection, grocery-only demand, batching, congestion and Merchant capacity are outside this implementation. Tax, prices, durations, cost and emissions still require empirical calibration where research conclusions depend on them.
+Section~\ref{sec:experiments} describes the parameters varied in each stage. Both stages use the same matching threshold, preparation distributions, item values and emission factors. The reference durations, tax, costs and emission factors are modeling assumptions for this setting.
 
 \subsection{Consistency of the Native-LaTeX Flowcharts and Interaction Matrix}
 Figures~\ref{fig:driver}--\ref{fig:merchant} and Table~\ref{tab:interaction} are native TikZ/LaTeX. Driver matching is Claim Order, without a Dispatcher. Merchants inspect the assigned Driver and react to Customer cancellation. Merchant cancellation precedes readiness/handover. Driver delivery and Customer acknowledgement are distinct events. Diagram action labels summarize responsibilities rather than promising separate methods. Customer tracking does not expose component preparation progress.
 
 \subsection{Baseline Interpretation}
-This is a reviewed implementation baseline, not a declaration that every implemented behavior is desirable. Changes to mechanisms, activation, inputs, accounting or versions should be compared explicitly with this edition. The matrix in Appendix~\ref{sec:trace} records discrepancies and their disposition; Appendix~\ref{sec:findings} records known software defects without altering the scripts. Updating this PDF changes its hash for newly constructed models; existing simulation exports retain their original provenance.
+Use this edition to compare changes in mechanisms, activation, inputs, accounting and versions. Appendix~\ref{sec:trace} tracks discrepancies, and Appendix~\ref{sec:findings} records software defects. Each export retains the PDF hash captured at model construction.
 
 \begin{widepage}
 \section{Agent Flowcharts}
@@ -383,7 +389,7 @@ Rectangles denote states; parallelograms denote actions; diamonds denote decisio
 \node[action] (check) at (3,-2.5) {Search available orders};
 \node[decision] (found) at (3,-4.05) {Order found?};
 \node[action,text width=42mm] (claim) at (3,-5.65) {Rank Manhattan/FIFO/ID; claim; busy tick +1};
-\node[decision] (integ) at (3,-7.35) {Integrated?};
+\node[decision] (integ) at (3,-7.35) {Store first?};
 \node[state,text width=27mm,font=\bfseries\footnotesize] (gt) at (1,-9) {GROCERY\\TRAVEL};
 \node[state,text width=27mm,font=\bfseries\footnotesize] (ft) at (5,-9) {FOOD\\TRAVEL};
 \node[note] at (3,-10.25) {End activation; no movement on claim.};
@@ -410,7 +416,7 @@ Rectangles denote states; parallelograms denote actions; diamonds denote decisio
 \node[action] (busy) at (21,-1.5) {Busy tick +1};
 \node[decision,text width=28mm] (handed) at (21,-3.5) {Component handed over?};
 \node[action,text width=31mm] (wait) at (19.1,-5.7) {Increment corresponding pickup wait};
-\node[action,text width=34mm] (next) at (23.5,-5.7) {Grocery: FOOD\_TRAVEL;\\food: DELIVER};
+\node[action,text width=34mm] (next) at (23.5,-5.7) {Travel to the next pickup or enter DELIVER};
 \node[note,text width=60mm] at (21,-8.1) {NO: remain in pickup state.\\YES: enter next state without moving.\\Both paths end this activation.};
 \draw[flow] (pickup)--(busy); \draw[flow] (busy)--(handed);
 \draw[flow] (handed.west)-|node[near start,above,font=\scriptsize]{NO}(wait.north);
@@ -435,7 +441,7 @@ Rectangles denote states; parallelograms denote actions; diamonds denote decisio
 \node[decision,text width=28mm] (delivered) at (20.2,-3.3) {Order\\DELIVERED?};
 \node[action,text width=40mm] (complete) at (20.2,-6.2) {Set COMPLETED; record completion tick};
 \node[state] (exit) at (14,-8.9) {EXIT};
-\node[decision,text width=35mm] (timeout) at (8,-6.2) {AVAILABLE and age $\ge23$?};
+\node[decision,text width=35mm] (timeout) at (8,-6.2) {AVAILABLE and age $\ge8$?};
 \node[action,text width=40mm] (cancel) at (8,-8.9) {Set CANCELLED; record cancellation tick};
 \node[note,text width=45mm] (waitnote) at (2,-6.2) {Remain \mbox{WAITING}; end activation};
 \node[note,text width=45mm] (servicenote) at (20.2,-.7) {Remain IN\_SERVICE; end activation};
@@ -491,7 +497,7 @@ Rectangles denote states; parallelograms denote actions; diamonds denote decisio
 \draw[flow] (handover.south)|-(end.east);
 \end{tikzpicture}}
 \refstepcounter{figure}\label{fig:merchant}
-\par\small\textbf{Figure \thefigure:} Merchant Agent Flowchart, shared by Store and Restaurant. Terminal means HANDED\_OVER or CANCELLED. Cancellation is evaluated before preparation readiness. The guards are READY component, ASSIGNED order, matching Driver/current order, co-location, correct pickup state, and grocery precedence for integrated food. ACTIVE means any PREPARING/READY component; the engine visits even IDLE Merchants.
+\par\small\textbf{Figure \thefigure:} Merchant Agent Flowchart, shared by Store and Restaurant. Terminal means HANDED\_OVER or CANCELLED. Cancellation is evaluated before preparation readiness. The guards are READY component, ASSIGNED order, matching Driver/current order, co-location, correct pickup state, and a component that comes next in the assigned sequence. ACTIVE means any PREPARING/READY component; the engine visits even IDLE Merchants.
 \end{center}
 \end{widepage}
 
@@ -503,8 +509,8 @@ Rows identify the acting/source agent; columns identify the affected agent or th
 \toprule Action from & Customer & Driver & Restaurant & Store\\\midrule
 Customer & --- & Publishes AVAILABLE order; exposes cancellation/completion in shared status. Reads assignment reference. & Food component attached at creation. Shared cancellation and completion status becomes visible. & Grocery component attached for integrated order. Shared cancellation and completion status becomes visible.\\[5mm]
 Driver & Claims order; sets ASSIGNED. Delivers and sets DELIVERED; Customer observes on its next activation. & --- & Claim links Driver/order; physical arrival and FOOD\_PICKUP state are observable by Restaurant. & Claim links Driver/order; physical arrival and GROCERY\_PICKUP state are observable by Store.\\[5mm]
-Restaurant & No direct preparation-progress observation by Customer; processing updates the component record. & Reads assigned Driver/current order, position and state; hands over READY food if guards hold. & --- & Reads grocery HANDED\_OVER flag through shared Order as a food-handover prerequisite.\\[5mm]
-Store & No direct preparation-progress observation by Customer; processing updates the component record. & Reads assigned Driver/current order, position and state; hands over READY grocery if guards hold. & Publishes grocery HANDED\_OVER flag, which Restaurant can read through shared Order. & ---\\\bottomrule
+Restaurant & No direct preparation-progress observation by Customer; processing updates the component record. & Reads assigned Driver/current order, position and state; hands over READY food if guards hold. & --- & Reads grocery handover status through the shared Order if grocery comes first.\\[5mm]
+Store & No direct preparation-progress observation by Customer; processing updates the component record. & Reads assigned Driver/current order, position and state; hands over READY grocery if guards hold. & Reads food handover status through the shared Order if food comes first. & ---\\\bottomrule
 \end{tabular}
 \refstepcounter{table}\label{tab:interaction}
 \par\small\textbf{Table \thetable:} Agent Interaction Matrix aligned with the implemented shared-Order architecture.
@@ -531,7 +537,7 @@ Driver IDs are shown by default. For co-located agents, display positions use de
 Solid blue segments connect Driver display position to the active target. Dashed gray segments connect remaining stops. They show straight connections between targets, not a history of actual four-direction grid movements or a detailed planned street route. A diagonal connector does not authorize a diagonal Driver step. Stops use real grid coordinates, which can differ slightly from offset Merchant/Customer marker positions.
 
 \subsection{Dashboard Coverage}
-The clock displays the last executed tick (initial state before any tick, then 00:00 through 23:59) and elapsed ticks out of 1440. The dashboard displays generated/type/status counts; completed service units and productivity; delivered cumulative; food/grocery preparing and ready counts; disposal and return events; average assignment, delivery, acknowledgement and pickup waits; fleet utilization; distance, total emission and emission intensity; Driver cost, revenue and profit; and aggregate Merchant/Platform revenue.
+The clock displays the last executed tick (initial state before any tick, then 00:00 through 23:59) and elapsed ticks out of 1440. The dashboard displays generated/type/status counts, completed service units and productivity, cumulative deliveries, food/grocery preparing and ready counts, disposal and return events, average assignment, delivery, acknowledgement and pickup waits, fleet utilization, distance, total CO$_2$, CO, NO$_x$ and PM, CO$_2$ per completed service unit, Driver cost, revenue and profit, and aggregate Merchant and Platform revenue.
 
 The dashboard does \emph{not} display all exported KPIs. In particular, PREPARING cancelled units/product value, completion-total and cancellation-wait means, observation counts, Restaurant/Store revenue splits, and per-agent records remain available in snapshot/exports rather than dedicated dashboard lines. A dash represents an unobserved time value; formatting rounds the display only.
 
@@ -555,9 +561,9 @@ With an explicit output directory, reset runs use sibling names \code{<name>_res
 \subsection{Python Interface}
 \begin{center}\begin{tabular}{P{67mm}P{91mm}}
 \toprule Entry point & Contract\\\midrule
-\code{SimulationConfig(p_integration, seed=42, demand_csv=DEFAULT_DEMAND_CSV, daily_customers=300, num_drivers=50, num_restaurants=15, num_stores=15)} & Frozen dataclass. Probability finite real in [0,1], excluding booleans. Seed nonnegative integer, excluding booleans. Population counts are positive integers, excluding booleans. CSV path expanded and resolved.\\
+\code{SimulationConfig(p_integration, seed=42, demand_csv=DEFAULT_DEMAND_CSV, daily_customers=300, num_drivers=25, num_restaurants=15, num_stores=15)} & Frozen dataclass. Probability finite real in [0,1], excluding booleans. Seed nonnegative integer, excluding booleans. Population counts are positive integers, excluding booleans. CSV path expanded and resolved.\\
 \code{IntegratedDeliveryModel(config, scenario=None)} & Constructs agents, schedule and provenance; no domain tick executed. Optional scenario supplies a shared exogenous day; the standalone call uses its model RNG. Reads CSV and, if available, PDF bytes.\\
-\code{build_experiment_scenario(seed, demand_csv, daily_customers=300, num_drivers=50, num_restaurants=15, num_stores=15)} & Creates one pre-drawn day with potential food/grocery inputs and 1440 Driver permutations.\\
+\code{build_experiment_scenario(seed, demand_csv, daily_customers=300, num_drivers=25, num_restaurants=15, num_stores=15)} & Creates one pre-drawn day with potential food/grocery inputs and 1440 Driver permutations.\\
 \code{model.step()} & Executes one tick; no-op after horizon. Returns no summary.\\
 \code{model.run()} & Continues from current state to horizon and returns summary dictionary. Does not export.\\
 \code{model.summary()} & Current cumulative KPI dictionary plus FINISHED/PARTIAL state and horizon; does not advance.\\
@@ -570,31 +576,33 @@ Internal underscore-prefixed callbacks are implementation details rather than a 
 \begin{minipage}{\linewidth}
 \begin{verbatim}
 from src.simulation_engine import SimulationConfig, IntegratedDeliveryModel
-model = IntegratedDeliveryModel(SimulationConfig(p_integration=0.5, seed=42))
+model = IntegratedDeliveryModel(SimulationConfig(
+    p_integration=1.0, delivery_mode="integrated", seed=42))
 model.step()                 # Executes domain tick 0.
 view = model.snapshot()      # Reads detached data.
-summary = model.run()        # Continues to tick 1439, no drain.
+summary = model.run()        # Ends arrivals at tick 1439 and drains orders.
 destination = model.export_results()
 \end{verbatim}
 \end{minipage}
-The probability 0.5 is an example override; the centralized current default is 0.44.\par
 
 \subsection{Command-Line Arguments}
 Both scripts share the following arguments, plus standard \code{-h}/\code{--help}:
 \begin{center}\begin{tabular}{P{43mm}P{52mm}P{63mm}}
 \toprule Flag & Default / constraint & Meaning\\\midrule
-\code{--p-integration} & Required; finite 0--1 & Probability for creation of integrated orders.\\
+\code{--delivery-mode} & \code{integrated} (default) or \code{separated} & Processing policy for all Customers in the run.\\
 \code{--seed} & 42; nonnegative integer & Model RNG seed.\\
-\code{--daily-customers} & 300; positive integer & Total daily food-containing orders.\\
-\code{--num-drivers} & 12; positive integer & Permanent fleet size for this run.\\
+\code{--daily-customers} & 300, positive integer & Total daily food--grocery requests.\\
+\code{--num-drivers} & 25, positive integer & Permanent fleet size for this run.\\
+\code{--num-restaurants}, \code{--num-stores} & 15 each, positive integers & Permanent Merchant counts for this run.\\
 \code{--demand-csv} & Project's default demand CSV & Custom hourly profile; columns/validation in \S1.4.\\
 \code{--output-dir} & Unique directory under \path{output/simulations} & Explicit new or empty destination; no overwrite.\\\bottomrule
 \end{tabular}\end{center}
-Visualizer-only arguments are \code{--interval-ms} (positive integer; default 50), \code{--hide-driver-ids} and \code{--hide-routes} (both false by default). The standalone engine and visualizer accept daily count and Driver count; grid size, Merchant counts, timeout and horizon remain fixed. For automatic multi-replication, the separate controller has its own CLI in \S\ref{sec:experiments}.
+Visualizer-only arguments are \code{--interval-ms} (positive integer, default 50), \code{--hide-driver-ids} and \code{--hide-routes} (both false by default). The grid size, matching timeout and arrival horizon are configured centrally. Section~\ref{sec:experiments} describes the separate multi-replication controller.
 \begin{verbatim}
 conda activate abms
-python -B src/simulation_engine.py --p-integration 0.5
-python -B src/simulation_visualizer.py --p-integration 0.5
+python -B src/simulation_engine.py
+python -B src/simulation_engine.py --delivery-mode separated
+python -B src/simulation_visualizer.py --delivery-mode integrated
 python -B -m unittest discover -s tests -p "test_simulation*.py" -v
 \end{verbatim}
 Run these examples from the project root. The default CSV is independent of working directory; a user-supplied relative CSV or output path resolves from the invoking working directory. Invalid parsed configuration/input or expected CLI I/O errors are reported via argparse. See Appendix~\ref{sec:validation} for actual tested versions, which differ from some declared pins.
@@ -602,7 +610,7 @@ Run these examples from the project root. The default CSV is independent of work
 \section{Exports, KPI Catalog, and Reproducibility}\label{sec:exports}
 \subsection{Seven-File Export Contract}
 \begin{longtable}{P{33mm}P{27mm}P{101mm}}
-\caption{Exported files (standalone schema 7; paired-scenario schema 8)}\\
+\caption{Exported files (standalone schema 11, experiment-scenario schema 12)}\\
 \toprule File & Granularity & Contents\\\midrule\endfirsthead
 \toprule File & Granularity & Contents (continued)\\\midrule\endhead
 \code{kpi_ticks.csv} & End of each executed tick & Cumulative KPI row, clock, Driver activation order, agent-state and component-status counts, time means/counts, cancellation units/value, travel and finance.\\
@@ -613,7 +621,7 @@ Run these examples from the project root. The default CSV is independent of work
 \code{summary.json} & Current whole run & Current KPIs; \code{finished}, \code{run_status}, \code{horizon_ticks}, \code{financial_note}.\\
 \code{metadata.json} & Run provenance & Schema, timestamp, Python/libraries, config/baseline, demand and PDF hashes, optional paired-scenario hash, policies, metric definitions, hourly weights/counts, full minute schedule, elapsed/finished.\\\bottomrule
 \end{longtable}
-One uninterrupted day yields 1440 KPI rows (ticks 0--1439), $Q$ order rows, $Q$ plus the integrated-order count component rows, $M$ Driver rows, and 50 Merchant rows. Partial exports have only observed rows, including zero order/component/KPI rows before the first tick; CSV headers remain present. Every permanent Merchant remains, including those with no received components.
+A completed run records one KPI row per elapsed tick, including the drain after tick 1439 when needed. There are $Q$ order rows in integrated or Bernoulli mode and $2Q$ in separated mode. The export includes $M$ Driver rows and one row per Merchant. Partial exports record rows observed so far and preserve CSV headers.
 
 \subsection{KPI and Record Field Families}
 The canonical KPI taxonomy is subject-centric rather than research-question-centric. A KPI belongs to the subject whose experience, performance, resource or external impact is measured. Research questions select metrics across subjects but do not define or change KPI ownership. The subjects are:
@@ -635,7 +643,7 @@ The technical field families below describe storage and calculation rather than 
 Clocks & \code{tick}, \code{elapsed_ticks}; summary before the first tick has null tick and zero elapsed ticks.\\
 Order counts & \code{generated_orders}, \code{food_only_orders}, \code{grocery_only_orders}, \code{integrated_orders}; \code{available_orders}, \code{assigned_orders}, \code{delivered_orders}, \code{completed_orders}, \code{cancelled_orders}; \code{delivered_cumulative}, \code{active_orders}, \code{active_customers}.\\
 Productivity & \code{completed_food_service_units}, \code{completed_grocery_service_units}, \code{completed_service_units}; \code{service_units_per_driver_hour}, \code{service_units_per_busy_driver_hour}, and \code{service_units_per_km}. One completed food and one completed grocery component are equal, unweighted units.\\
-Emission & \code{emission_units} is total model emission; \code{emission_intensity_per_service_unit} divides it by completed service units and is null when none are complete. Units are not calibrated CO2e.\\
+Emissions & \code{total_emission_g_co2}, \code{total_emission_g_co}, \code{total_emission_g_nox}, and \code{total_emission_g_pm} report fleet grams per pollutant in tick and run totals. Order and Driver records use \code{emission_g_<pollutant>}. \code{emission_units} is a compatibility field for grams of CO$_2$. \code{emission_intensity_per_service_unit} divides fleet CO$_2$ by completed service units and is null when none are complete.\\
 Food protection & \code{food_completion_rate}, \code{food_cancellation_rate}, \code{food_unfinished_rate}; mean food completion, mean food pickup wait, and mean food post-pickup delivery time. These diagnostics cover orders containing a food component.\\
 Integrated experience & Completion, cancellation and unfinished rates restricted to integrated orders; mean integrated completion and mean food and grocery pickup waits. Values are null when no integrated orders exist.\\
 Travel / finance & \code{movement_count}, \code{travel_distance_km}, \code{driver_operating_cost}, \code{emission_units}, \code{driver_revenue}, \code{restaurant_revenue}, \code{store_revenue}, \code{merchant_revenue}, \code{platform_revenue}, \code{driver_profit}, \code{settled_customer_payment}.\\
@@ -657,58 +665,68 @@ Money is Decimal text in CSV and a JSON string. Missing observations are CSV bla
 Default destinations use UTC timestamp plus a UUID fragment under the project output directory. A supplied destination must be new or empty; existing results are never intentionally overwritten. Seven files are written sequentially, so an I/O failure can leave a partial directory (review finding R1). Export does not advance the model or consume its RNG.
 
 \subsection{Schema and Provenance}
-Standalone \code{metadata.json} declares \code{schema_version: 7}; experiment-scenario runs declare version 8 and include \code{experiment_scenario} seed and hashes. Older exports are not migrated or rewritten. Both retain PREPARING-only Merchant cancellation KPIs without payment postings. Compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. The Python helper is \code{manhattan(a,b)}; the former \code{chebyshev} helper has no compatibility alias. Metadata config includes population, \code{delivery_mode}, and \code{grocery_order_timing}. The active controller writes one 14-column CSV and one metadata JSON; historical manifests and multi-file CSV contracts retain their original meanings.
+Standalone \code{metadata.json} declares \code{schema_version: 11}. Experiment-scenario runs declare version 12 and include \code{experiment_scenario} seed and hashes. Both report the matching timeout, preparation distributions, fixed item values and \code{baseline.emission_factors_g_per_km}. Compare \code{policies.matching}, \code{policies.billable_distance}, \code{policies.movement} and the specification PDF hash to identify the model used. Current policies record Manhattan matching to the first Merchant, Manhattan billed legs, and four-direction/current-cell movement scored by squared Euclidean distance then $(x,y)$. Metadata config includes population, \code{delivery_mode}, and \code{grocery_order_timing}. The active controller writes one CSV and one metadata JSON per stage as described in Section~\ref{sec:experiments}.
 
 Demand provenance includes resolved path, SHA-256 of exact bytes, column mapping, aggregation, normalized weights, hourly allocation and minute schedule. PDF provenance includes path and SHA-256 captured at model construction, or null if the file was absent. Export records Python and installed library versions and an export timestamp. No engine/visualizer source hash is included in simulation metadata; Appendix~\ref{sec:validation} separately identifies reviewed source bytes.
 
 Reproduction requires the same implementation, configuration, input bytes and compatible dependency behavior. With these held fixed, engine history and visualized playback match; timestamp, unique destination name and absolute paths are not simulation outcomes. A PDF rebuild changes its byte hash without changing the engine, so subsequent metadata can differ even if simulation history does not. The engine does not read model parameters from PDF text.
 
-\section{Current Between-Subject Experiment}\label{sec:experiments}
-The active controller implements a balanced $2\times2\times2$ full factorial
-with three categorical factors: \code{delivery_mode} (\code{separated},
-\code{integrated}), \code{store_preference} (\code{near_customer},
-\code{near_restaurant}), and \code{grocery_order_timing} (\code{immediate},
-\code{delayed}). The eight cells use integer \code{scenario\_id} values 1--8. Every
-every run receives a distinct seed. With $r$ replications per cell the
-controller performs $8r$ model runs. The integer \code{seed\_id} ranges globally
-from 1 through $8r$ without restarting between scenarios and is also the actual
-random seed passed to the engine.
+\section{Current Two-Stage Experiment}\label{sec:experiments}
+\subsection{Stage 1: Integrated configurations}
+The controller implements a balanced $3\times3$ factorial. Store selection
+uses \code{near_restaurant}, \code{near_customer}, or \code{no_restriction}.
+The first two choices minimize Manhattan distance to the selected Restaurant or
+Customer, with ties resolved by the lowest Store index. The unrestricted choice
+draws uniformly from all Stores. Pickup order uses \code{grocery_first},
+\code{food_first}, or \code{nearest_first}. The last policy locks the nearer
+Merchant as the first stop at assignment, using Manhattan distance from the
+Driver and selecting the Store on ties.
 
-In separated mode, the same Customer creates one food order and one grocery
-order. They share Customer/request identity but have distinct order IDs,
-matching, Drivers, routes, charges, statuses, and settlement. In integrated
-mode one order contains both components and one Driver serves both Merchants in
-one delivery. Immediate creates the grocery request at the food-request tick;
-delayed releases it exactly ten one-minute ticks later. An integrated delayed
-order starts food preparation immediately but becomes matchable only after the
-grocery request is released.
+The nine cells use integer scenario IDs 1--9. With $r$ replications per cell,
+the controller performs $9r$ runs. The integer \code{seed_id} is also the actual
+random seed and ranges from 1 through $9r$. The researcher selects one
+configuration after reviewing the twelve outcomes. The factorial model for each
+outcome includes both main effects and their interaction.
 
-Store preference minimizes Manhattan distance from Store to Customer or from
-Store to the selected Restaurant, with the lowest Store index resolving ties.
-Daily Customers, Drivers, Restaurants, and Stores are fixed at 300, 50, 15, and
-15. Separated therefore creates 12 operational orders per Driver, while both
-component streams create 20 orders per Merchant. Order priority is nearest and
-integrated pickup is grocery-first.
+\subsection{Stage 2: Independent delivery-mode comparison}
+The controller accepts completed stage 1 metadata with the same matching,
+preparation, item value and emission parameters, plus the selected scenario ID.
+Both groups use the selected Store policy. Integrated uses the selected pickup
+policy and one order for both components. Separated creates two orders with one
+Merchant per order and independent matching, billing, and settlement for each
+order. Each run uses a new seed, starting after the largest stage 1 seed and
+continuing across both groups. The comparison uses the two independent samples
+generated in stage 2.
 
-The controller writes \path{experiment_results.csv}, one row per run, with the
-following fixed 14-column schema:
+Both stages fix 300 Customers, 25 Drivers, 15 Restaurants, and 15 Stores per run.
+Food and grocery are ordered in the same tick (\code{immediate}). Order priority
+is \code{nearest}, preparation multipliers are 1, and the added-route limit is
+disabled. Matching times out after 8 minutes. Both modes use the same component
+preparation distributions and the fixed Rp50,000 item value. After the
+1,440-minute arrival window, existing orders drain until completion or cancellation.
+
+\subsection{Run-level outputs}
+Stage 1 writes one row per run to \path{experiment_results.csv} using 16 columns.
 \begin{verbatim}
-scenario_id,seed_id,delivery_mode,store_preference,
-grocery_order_timing,customer_lead_time,driver_idle_time,
+scenario_id,seed_id,store_selection,pickup_order,
+customer_lead_time,driver_idle_time,
 driver_merchant_wait_duration,driver_profit,restaurant_revenue,
 store_revenue,platform_revenue,driver_completion_rate,
-total_emission_g_co2
+total_emission_g_co2,total_emission_g_co,total_emission_g_nox,total_emission_g_pm
 \end{verbatim}
-The first five columns are nominal and the remaining nine are scale outcomes.
+Stage 2 uses \code{delivery_mode} in place of the two stage 1 factor columns,
+for 15 columns. The IDs and factor columns are nominal and the twelve outcomes
+are scale variables.
 Time is in minutes, financial outcomes are rupiah totals where specified, and
-completion rate is 0--100. Total emission is the fleet's actual movements times
-30 grams CO$_2$ per movement. Customer lead time and completion use one complete
+completion rate is 0--100. The four emission totals report grams of each
+pollutant, computed from the same fleet distance and its corresponding factors.
+Customer lead time and completion use one complete
 food--grocery need as the common unit: both separated orders must complete,
-whereas the integrated order must complete. \path{metadata.json} records that
-every scenario/\code{seed\_id} row uses the same value as its computational seed.
-The controller performs no
-statistical tests; the intended model is
-\code{Y ~ delivery_mode * store_preference * grocery_order_timing}.
+whereas the integrated order must complete. \path{metadata.json} records the
+scenario/seed mapping and fixed parameters, and uses \code{model_parameters}
+to record the matching, preparation, item value and emission settings. It traces the stage 2 selection to
+its stage 1 metadata. Selection and statistical analysis take place outside
+the controller.
 
 \section{Historical Paired Experiment Controller}
 The remainder of this section documents the superseded paired four-factor
@@ -737,7 +755,7 @@ replications. The paired analysis table nevertheless presents all 81 scenario
 pairs per outcome and replication. Historical 54-cell and F1--F6 outputs retain
 their original definitions and are not relabelled or recomputed.
 
-\subsection{Current Experiment Output: Productivity and Emissions}
+\subsection{Archived Experiment Output: Productivity and Emissions}
 The current CSV contract replaces the previous 25 stakeholder KPIs with 18
 outcomes: 17 productivity indicators (time, finance and quality) and one total-emission
 indicator. \path{food-only_results.csv} and \path{integration_results.csv} each
@@ -830,7 +848,7 @@ workflow. The execution sequence is:
 \end{enumerate}
 
 \subsection{Historical F1--F6 Research Contrast and Experimental Unit}
-The historical controller \controller{} evaluated 729 integrated configurations against 27 food-only controls with $p_I=0$. The integrated reference cell had $p_I=0.5$, $Q=300$ daily food-containing orders, $M=12$ Drivers, preparation multipliers of 1, and uniform Store selection. Grocery exists only as a component of an integrated food order; there is no independent grocery-demand stream. The route remains Store $\rightarrow$ Restaurant $\rightarrow$ Customer. The standalone engine retains its separate default probability of 0.44.
+The historical controller \controller{} evaluated 729 integrated configurations against 27 food-only controls with $p_I=0$. The integrated reference cell had $p_I=0.5$, $Q=300$ daily food-containing orders, $M=12$ Drivers, preparation multipliers of 1, and uniform Store selection. Grocery exists only as a component of an integrated food order; there is no independent grocery-demand stream. The route remains Store $\rightarrow$ Restaurant $\rightarrow$ Customer. The standalone CLI at that time defaulted to a probability of 0.44.
 
 One independently seeded day block is the replication unit. For replication $r$, use $z_r=z_0+r-1$ and construct one immutable exogenous scenario $X_r$ containing creation ticks, food and potential grocery attributes, initial agent positions, integration uniforms and 1440 Driver activation permutations. Every condition in that replication uses the identical scenario and a fresh model state:
 \[
@@ -939,7 +957,7 @@ The command is wrapped for readability; enter it on one line or use the shell's 
 The optional \code{--visualize-replication} selects a one-based replication; \code{--visualize-condition} chooses the standard baseline or reference integrated condition, and \code{--interval-ms} controls playback speed. The visualizer title displays the actual daily count and fleet size, and Reset reuses the selected scenario.
 
 \begin{sloppypar}
-The historical F1--F6 controller wrote \path{run_summaries.csv}, \path{paired_differences.csv}, \path{paired_statistics.csv}, \path{emission_statistics.csv}, \path{service_level_statistics.csv}, \path{sensitivity_effects.csv}, saved scenario JSON files and \path{manifest.json}. A later historical controller wrote \path{food-only_results.csv}, \path{integration_results.csv}, and 18 per-metric paired CSV files. Those artifacts retain their original definitions; the active controller uses the 14-column contract described above.
+The historical F1--F6 controller wrote \path{run_summaries.csv}, \path{paired_differences.csv}, \path{paired_statistics.csv}, \path{emission_statistics.csv}, \path{service_level_statistics.csv}, \path{sensitivity_effects.csv}, saved scenario JSON files and \path{manifest.json}. A later historical controller wrote \path{food-only_results.csv}, \path{integration_results.csv}, and 18 per-metric paired CSV files. The subsequent $2\times2\times2$ delivery-mode experiment used a 14-column CSV. These archived outputs follow their original contracts.
 \end{sloppypar}
 
 The manifest records conditions, reference values, run/scenario counts, seeds, scenario paths/hashes, input and code hashes, generator version, metric names, the subject-centric KPI taxonomy and inferential methods. It declares \code{experiment_schema_version: 14}; this version implements the F1--F6 full factorial with matched food-only controls and Index values for the 729 factorial cells. Earlier versions added mean time measures, paired significance tests, KPI subjects and the prior probability/Store-selection sensitivity grid. Engine metadata uses standalone schema 7 and scenario schema 8. Detailed engine exports are under \path{runs/} unless suppressed. A replay is exported separately and does not enter the experiment tables.

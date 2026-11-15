@@ -169,7 +169,7 @@ Grid merupakan ruang abstrak, bukan representasi kota tertentu. Jangan menggunak
 
 ### 5.6 Jumlah agen
 
-Jangan menempatkan jumlah populasi sebagai fakta empiris di dalam kotak entitas. Angka seperti 300 Customer needs, 50 Drivers, 15 Restaurants, dan 15 Grocery Stores merupakan **reference experimental settings** dan lebih tepat ditempatkan pada panel Scenarios.
+Jangan menempatkan jumlah populasi sebagai fakta empiris di dalam kotak entitas. Angka seperti 300 Customer needs, 25 Drivers, 15 Restaurants, dan 15 Grocery Stores merupakan **reference experimental settings** dan lebih tepat ditempatkan pada panel Scenarios.
 
 ---
 
@@ -349,7 +349,7 @@ Baseline merepresentasikan operasi food-only sebelum grocery ditambahkan.
 
 - `p_integrated = 0.44`
 - 300 Orders per day
-- 50 Drivers
+- 25 Drivers
 - 15 Restaurants
 - 15 Grocery Stores
 - Fixed store-first fulfilment

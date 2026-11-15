@@ -1,7 +1,6 @@
 """Central values for the food-grocery simulation and experiment design.
 
-Edit this file before starting a run. Set P_INTEGRATION to a value in [0, 1]
-to use it as the CLI default; leave it as None to require an explicit CLI value.
+Edit this file before starting a run. The simulator CLI uses DEFAULT_DELIVERY_MODE.
 The hourly demand shape is read from DEFAULT_DEMAND_CSV, not defined here.
 """
 
@@ -15,42 +14,67 @@ DEFAULT_DEMAND_CSV = ROOT / "dataset" / "food_hourly_demand_profile.csv"
 GRID_WIDTH = 50
 GRID_HEIGHT = 50
 # Active controlled population: 300 paired food-grocery customer needs.  The
-# 50-Driver fleet is a capacity-constrained experimental setting (600 separated
-# operational orders / 50 = 12 orders per Driver).  Equal Restaurant/Store
+# 25-Driver fleet is a capacity-constrained experimental setting (600 separated
+# operational orders / 25 = 24 orders per Driver).  Equal Restaurant/Store
 # counts give both component streams 300 / 15 = 20 orders per Merchant; this is
 # close to the Meituan food benchmark of 18.18 orders per Restaurant-day.
 DAILY_CUSTOMERS = 300
-NUM_DRIVERS = 50
+NUM_DRIVERS = 25
 NUM_RESTAURANTS = 15
 # No grocery-store count is available from the food-delivery records.
 NUM_STORES = 15
 HORIZON = 1440
 TICKS_PER_HOUR = 60
-TIMEOUT = 23
+# Fixed threshold rounded from the 7.5-minute reference matching patience.
+# https://doi.org/10.1016/j.trb.2024.103082
+TIMEOUT = 8
 GROCERY_DELAY_TICKS = 10
 DEFAULT_SEED = 42
-# Reference integration probability: average obtained from the primary survey.
-P_INTEGRATION: float | None = 0.44
+DEFAULT_DELIVERY_MODE = "integrated"
 
-# Food: Normal(mean, standard deviation) fitted to positive values of
-# (estimate_meal_prepare_time - order_push_time) / 60 in the Meituan dataset.
-# This is an estimated meal-ready offset, used as a proxy for preparation time,
-# not an observed cooking duration. The engine clamps negatives to zero and
-# rounds up to whole-minute ticks. Fit: output/meituan_prep_analysis/summary.json.
-FOOD_PREPARATION = (12.902867262801337, 4.008371882051349)
+# Food: underlying Normal mean and standard deviation in minutes.
+FOOD_PREPARATION = (17.0, 10.0)
+FOOD_PREPARATION_BOUNDS = (5, 120)
+# Grocery: mean and standard deviation of the natural log of minutes.
+GROCERY_PREPARATION = (2.3029, 0.6806)
+FOOD_ITEM_VALUE = 50_000
+GROCERY_ITEM_VALUE = 50_000
 
-# Other Normal(mean, standard deviation) draws retain their prior assumptions.
-# Negative draws are clamped to zero and rounded up by the engine.
-FOOD_ITEM_VALUE = (33760, 4418)
-GROCERY_PREPARATION = (31, 19)
-GROCERY_ITEM_VALUE = (42491, 29634)
+
+def preparation_and_value_parameters() -> dict:
+    """Return the revised order inputs as JSON-compatible metadata."""
+    return {
+        "food_preparation": {
+            "distribution": "truncated_normal",
+            "mu_minutes": FOOD_PREPARATION[0],
+            "sigma_minutes": FOOD_PREPARATION[1],
+            "lower_minutes": FOOD_PREPARATION_BOUNDS[0],
+            "upper_minutes": FOOD_PREPARATION_BOUNDS[1],
+            "source": "https://doi.org/10.3390/urbansci8010017",
+        },
+        "grocery_preparation": {
+            "distribution": "lognormal",
+            "mu_log_minutes": GROCERY_PREPARATION[0],
+            "sigma_log_minutes": GROCERY_PREPARATION[1],
+            "fit_method": "method of moments",
+            "source": "https://doi.org/10.3390/su16104270",
+        },
+        "rounding": "ceil to whole-minute ticks",
+        "food_item_value_rp": FOOD_ITEM_VALUE,
+        "grocery_item_value_rp": GROCERY_ITEM_VALUE,
+    }
 
 # Distance, operating cost, emissions, and billing.
 KM_PER_STEP = Decimal("0.5")
 COST_PER_STEP = Decimal("200")
-# Scenario assumption for a low-carbon motorcycle: 60 g CO2/km. Because one
-# grid movement represents 0.5 km, each actual movement emits 30 g CO2.
-EMISSION_PER_STEP = 30
+# Motorcycle emission factors in grams per actual kilometer traveled.
+EMISSION_FACTORS_G_PER_KM = {
+    "co2": Decimal("42"),
+    "co": Decimal("0.834"),
+    "nox": Decimal("0.033"),
+    "pm": Decimal("0.0035"),
+}
+TOTAL_EMISSION_COLUMNS = tuple(f"total_emission_g_{pollutant}" for pollutant in EMISSION_FACTORS_G_PER_KM)
 # Fuel-cost proxy uses the existing travel-cost assumption: Rp200 per 0.5 km.
 # This is a modeling assumption, not measured fuel consumption or a fuel tariff.
 FUEL_COST_PER_KM_RP: Decimal = COST_PER_STEP / KM_PER_STEP
@@ -71,9 +95,15 @@ DRIVER_DELIVERY_FEE_SHARE = Decimal("1") - DRIVER_PLATFORM_SHARE
 # Stores. This effective share preserves the prior merchant settlement level
 # while expressing it as a single, generalizable proportion of gross merchant
 # proceeds (item value plus modeled tax). It is not an official Grab tariff.
-MERCHANT_PLATFORM_SHARE = Decimal("0.1781025272727272727272727273")
+MERCHANT_COMMISSION_RATE = Decimal("0.1801")
+MERCHANT_COMMISSION_MULTIPLIER = Decimal("1.11")
+MERCHANT_COMMISSION_REDUCTION_RATE = Decimal("0.02")
+MERCHANT_PLATFORM_SHARE = (
+    MERCHANT_COMMISSION_RATE * MERCHANT_COMMISSION_MULTIPLIER
+    * (1 - MERCHANT_COMMISSION_REDUCTION_RATE) / (1 + TAX_RATE)
+)
 
-# Between-subject 2 x 2 x 2 experiment defaults.
+# Experiment defaults.
 DEFAULT_REPLICATIONS = 30
 POLICY_ORDER_PRIORITY_LEVELS = ("nearest", "oldest")
 POLICY_FIXED_STORE_SELECTION = "nearest_restaurant"

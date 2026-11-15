@@ -34,6 +34,11 @@ class SharedScenarioTests(unittest.TestCase):
         self.assertEqual(small.demand_schedule, same_demand.demand_schedule)
         self.assertEqual(sum(large.demand_schedule), 48)
         self.assertEqual(len(large.orders), 48)
+        for order in large.orders:
+            self.assertLessEqual(5, order.food_preparation)
+            self.assertLessEqual(order.food_preparation, 120)
+            self.assertGreater(order.grocery_preparation, 0)
+            self.assertEqual((order.food_item_value, order.grocery_item_value), (50_000, 50_000))
         self.assertTrue(all(sorted(p) == list(range(4)) for p in large.driver_permutations))
         config = SimulationConfig(0.5, seed=42, daily_customers=24, num_drivers=2)
         for mismatch in (replace(config, daily_customers=48), replace(config, num_drivers=4)):
@@ -81,7 +86,7 @@ class SharedScenarioTests(unittest.TestCase):
             self.assertIsNone(before.grocery)
             self.assertIsNotNone(after.grocery)
         self.assertEqual(baseline._metadata()["experiment_scenario"]["sha256"], scenario.sha256)
-        self.assertEqual(baseline._metadata()["schema_version"], 8)
+        self.assertEqual(baseline._metadata()["schema_version"], 12)
 
     def test_preparation_multipliers_and_nearest_store_rules(self):
         scenario = build_experiment_scenario(42, daily_customers=24, num_drivers=2)

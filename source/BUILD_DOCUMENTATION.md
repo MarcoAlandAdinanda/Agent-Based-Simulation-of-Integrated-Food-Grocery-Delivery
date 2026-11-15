@@ -2,25 +2,23 @@
 
 The editable source is `Integrated_Food_Grocery_Delivery_Model_Documentation.tex` in this directory. It contains the complete document, native TikZ diagrams, historical review findings, 39-test evidence index, and 28-row traceability matrix. No extracted PDF images or generated include files are required to build it.
 
-The current-code edition documents one between-subject $2\times2\times2$
-experiment over delivery mode, Store preference and grocery-order timing. The
-older paired four-factor, F1--F6, and probability designs are explicitly
-historical.
+The current edition documents a $3\times3$ integrated factorial for Store
+selection and pickup order, followed by an independent comparison of the
+selected integrated configuration with separated delivery. Historical designs
+and their outputs retain their original definitions.
 
-The controller is `src/simulation_experiments.py`. It runs eight factor cells
-with a unique seed for every run. Separated creates food and grocery orders for
-the same Customer; integrated uses one two-component order and one Driver.
-Order priority is fixed at `nearest`, pickup at grocery-first, and the
-added-travel limit is disabled. Historical results retain their original
-definitions and are not relabelled. Rebuild
-the PDF after this source change; editing the TeX source alone does not update
-the existing PDF.
+The 15 November 2026 revision sets the matching threshold to eight minutes,
+uses truncated-normal food and lognormal grocery preparation times, and sets
+each food or grocery component value to Rp50,000. The standalone engine and
+visualizer select one mode for the full run using `--delivery-mode`.
+Motorcycle emissions use fixed factors for CO₂, CO, NOₓ, and PM, with four
+separate totals reported in grams.
 
-Current output writes one `experiment_results.csv` with five nominal columns
-and nine scale outcomes, plus `metadata.json` containing the unique run seeds.
-There are no paired result files or controller-side statistical tests. See
-`note/experiment_kpi_groups.md` for definitions and the fuel-cost proxy Rp200
-per movement (Rp400/km). Historical sections keep their original definitions.
+The controller is `src/simulation_experiments.py`. Each stage writes
+`experiment_results.csv` and `metadata.json`. Stage 1 has four nominal columns
+and 12 KPI columns. Stage 2 has three nominal columns and the same KPIs.
+Rebuild the PDF after editing the TeX source. See `note/experiment_kpi_groups.md`
+for KPI definitions and units.
 
 The PDF is compiled from the complete English LaTeX source with Tectonic 0.17.0, retaining the article layout, Latin Modern typography, mathematical notation, tables and native TikZ diagrams. The previous edition is preserved as `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_f1_f6_20261013.pdf`; the earlier fallback remains at `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_factorial_20260918.pdf`.
 
@@ -81,7 +79,7 @@ Recompile if the log still requests another pass. The PDF should have resolved r
    ```
 
 2. Check equations, diagram arrow direction, table wrapping, page transitions, footer numbering, code examples and references. Confirm section 1.1–1.22 and Appendix A–C remain complete.
-3. If model code has changed, update the review matrix, tests, runtime versions and source hashes; do not reuse the current pass claim for a different code snapshot.
+3. Verify the current-code changes through the corresponding tests. Review evidence in the historical appendices identifies the code snapshots tested at the time.
 4. Preserve the previous PDF before replacing the file in `source`. The original input is preserved at `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_review_20260908.pdf`; the immediate pre-Manhattan PDF is preserved at `backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_manhattan_20260913.pdf`. Neither backup may be overwritten by later builds.
 
 After successful QA:
@@ -92,7 +90,11 @@ Copy-Item -LiteralPath `
     -Destination 'source/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf'
 ```
 
-Rebuilding changes PDF bytes and therefore the SHA-256 stored in metadata for newly constructed models. Existing simulation exports retain their original hash. This edition changes the delivery-tariff and payout mechanism and advances engine metadata to standalone schema 3 / paired-scenario schema 4. Distance policies, financial parameters and the PDF hash distinguish old and new model runs. Byte-identical PDF builds are not claimed.
+Rebuilding changes the PDF SHA-256 stored in metadata for newly constructed
+models. Existing simulation exports retain their original hash. This edition
+uses engine metadata schema 11 for standalone runs and 12 for runs with an
+experiment scenario. Metadata records the revised preparation distributions,
+item values, matching threshold, and emission factors in grams per kilometer.
 
 ## Historical validation (27 September 2026)
 

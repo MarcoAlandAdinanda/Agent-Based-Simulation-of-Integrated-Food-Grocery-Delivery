@@ -17,3 +17,6 @@ productivity,Store,store_total_revenue_rp
 productivity,Platform,platform_matching_time_minutes
 productivity,Platform,platform_revenue_rp
 emissions,Environment,total_emission_g_co2
+emissions,Environment,total_emission_g_co
+emissions,Environment,total_emission_g_nox
+emissions,Environment,total_emission_g_pm

@@ -1,6 +1,6 @@
 # Dokumentasi Pseudocode ABM Food–Grocery Delivery
 
-Kontrak output eksperimen aktif: 17 indikator produktivitas (waktu, finansial, kualitas) dan 1 indikator total emisi. Definisi lengkap ada di [katalog KPI](../note/experiment_kpi_groups.md); pseudocode berikut menjelaskan mekanisme inti dan diagnostik engine.
+Output eksperimen aktif mencakup delapan KPI operasional dan empat total emisi (CO₂, CO, NOₓ, dan PM). Definisi lengkap tersedia di [katalog KPI](../note/experiment_kpi_groups.md).
 
 Versi konsolidasi: 5 September 2026. Bahasa penjelasan: Indonesia; pseudocode menggunakan nama prosedur dan state berbahasa Inggris.
 
@@ -57,7 +57,7 @@ Jumlah: **1 system-level + 3 agent-level + 6 method-level = 10**. Urutan cabang 
 | Lingkungan | MultiGrid 50 × 50, non-toroidal; beberapa agen boleh berbagi cell; posisi awal uniform random |
 | Waktu | 1 tick = 1 menit; 1440 tick/hari; seed default 42 |
 | Gerak | Maksimum satu langkah aktual per driver per tick; 8 tetangga + diam; minimisasi jarak Euclidean ke tujuan |
-| Skala | Setiap langkah dimodelkan sebagai 0,5 km; biaya Rp200 dan emisi 30 g CO2 per langkah aktual, berdasarkan faktor 60 g CO2/km |
+| Skala | Setiap langkah aktual dimodelkan sebagai 0,5 km dengan biaya Rp200. Faktor emisi CO₂, CO, NOₓ, dan PM berturut-turut adalah 42, 0,834, 0,033, dan 0,0035 g/km. |
 | Keuangan | Delivery fee customer terpisah dari operating cost driver; PB1 10% untuk food dan grocery |
 
 ## 5. Koreksi dan konvensi konsistensi pada konsolidasi ini

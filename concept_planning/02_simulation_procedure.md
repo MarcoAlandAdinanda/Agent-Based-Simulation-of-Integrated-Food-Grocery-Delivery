@@ -61,7 +61,7 @@ initialize Grid as X by Y MultiGrid, torus = FALSE
 initialize Drivers from Scenario in ascending driver ID
     sD[d] ← IDLE; od[d] ← NONE
     wF[d] ← 0; wG[d] ← 0
-    moves[d] ← 0; cost[d] ← 0; emission[d] ← 0
+    moves[d] ← 0
 
 initialize Merchants from Scenario in ascending merchant ID
     type[m] ← R for NR restaurants, S for NS stores
@@ -158,7 +158,7 @@ FOR t ← 0 TO T - 1 DO
     record each merchant's preparing_cancelled_units and preparing_cancelled_product_value
         derived from its PREPARATION_STOPPED events
     record separate restaurant/store sums of both cancellation KPIs
-    // Movement cost/emissions were already accumulated inside MoveOneStep.
+    // Compute movement cost and each pollutant's emissions from recorded movement counts.
 
     // 7. ADVANCE: the FOR loop advances t exactly once; no extra t ← t + 1.
 END FOR
@@ -194,7 +194,7 @@ return outputs and configuration, with unresolved fields explicitly labelled
 | Cancellation wait | χ_o − b_o; sama dengan 60 untuk timeout normal |
 | Pickup waiting | W_o^F, W_o^G; hanya aktivasi PICKUP yang belum HANDED_OVER |
 | Travel distance | 0,5 N_d^move per Driver; 0,5 N_o^move per order |
-| Operating cost / emission | 200 N_d^move rupiah / 30 N_d^move gram CO2, termasuk pekerjaan belum selesai; emisi hanya dari perpindahan aktual |
+| Operating cost / emission | Biaya Rp200 per perpindahan aktual. Emisi per polutan adalah 0,5 N_d^move dikali faktor g/km masing-masing, termasuk perpindahan pada pekerjaan yang belum selesai. |
 | Revenue | Jumlah record COMPLETED yang settled; RM dijumlahkan per merchant–order |
 | Profit Driver | Revenue completed order milik Driver − seluruh operating cost; UNRESOLVED jika revenue belum dapat dihitung |
 | Preparing cancelled units | Jumlah komponen dengan event PREPARATION_STOPPED per merchant; satu komponen = satu unit; READY tidak dihitung |

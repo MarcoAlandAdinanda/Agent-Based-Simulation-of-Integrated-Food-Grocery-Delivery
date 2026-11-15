@@ -1,23 +1,20 @@
-# Kontrak output eksperimen 2 x 2 x 2
+# Kontrak output eksperimen dua tahap
 
-`src/simulation_experiments.py` menjalankan eksperimen faktorial penuh dengan
-tiga faktor perlakuan *between-subject*. Setiap run menghasilkan satu baris pada
-`experiment_results.csv` dan memakai seed global yang unik. Controller tidak
-menghasilkan file `paired_results_*` atau kolom selisih.
+Setiap run menghasilkan satu baris pada `experiment_results.csv` dan memakai seed
+yang unik dalam desain dua tahap. Analisis dilakukan di luar controller.
 
 ## Faktor
 
 | Faktor | Level |
 |---|---|
-| `delivery_mode` | `separated`, `integrated` |
-| `store_preference` | `near_customer`, `near_restaurant` |
-| `grocery_order_timing` | `immediate`, `delayed` |
+| Tahap 1 `store_selection` | `near_restaurant`, `near_customer`, `no_restriction` |
+| Tahap 1 `pickup_order` | `grocery_first`, `food_first`, `nearest_first` |
+| Tahap 2 `delivery_mode` | `separated`, `integrated` |
 
-Delapan kombinasi diberi `scenario_id` integer 1 sampai 8. Setiap run memiliki
-`seed_id` integer berurutan secara global mulai dari 1 sampai 8R. Nilai tersebut
-sekaligus menjadi random seed aktual simulasi: run pertama memakai seed 1, run
-kedua memakai seed 2, dan seterusnya tanpa mengulang saat skenario berganti.
-Dengan R replikasi, output memiliki tepat 8R baris.
+Tahap 1 menggunakan `scenario_id` 1–9 dan `seed_id` 1–9R untuk R replikasi per
+kombinasi. Tahap 2 mempunyai 2R baris untuk R replikasi per mode, dengan
+`scenario_id` 1 untuk separated dan 2 untuk integrated. Seed Tahap 2 dimulai
+setelah seed terakhir Tahap 1. Pada kedua tahap, `seed_id` adalah seed engine.
 
 - `separated`: Customer yang sama membuat satu order food dan satu order
   grocery. Keduanya dicocokkan, dikirim, ditagihkan, dan diselesaikan secara
@@ -25,23 +22,23 @@ Dengan R replikasi, output memiliki tepat 8R baris.
 - `integrated`: satu Customer membuat satu order dengan komponen food dan
   grocery; satu Driver mengambil keduanya dalam satu rangkaian perjalanan.
 - `immediate`: grocery dipesan pada tick yang sama dengan food.
-- `delayed`: grocery dipesan 10 tick (10 menit) setelah food. Pada integrated,
-  persiapan food mulai pada waktu food dipesan, persiapan grocery mulai 10 menit
-  kemudian, dan order baru tersedia untuk matching setelah grocery dipesan.
 - `near_customer`: Store berjarak Manhattan minimum ke Customer.
 - `near_restaurant`: Store berjarak Manhattan minimum ke Restaurant.
   ID/index Store terendah memecahkan jarak seri.
+- `no_restriction`: satu Store dipilih secara acak merata dari seluruh Store.
+- `grocery_first` dan `food_first`: Store atau Restaurant dikunjungi dahulu.
+- `nearest_first`: merchant pertama dipilih menurut jarak Manhattan dari posisi
+  Driver saat penugasan. Store didahulukan jika seri. Urutan dikunci per order.
 
 ## Kolom CSV
 
-Urutan 14 kolom bersifat tetap:
+Tahap 1 memakai 16 kolom dengan urutan berikut.
 
 ```text
 scenario_id
 seed_id
-delivery_mode
-store_preference
-grocery_order_timing
+store_selection
+pickup_order
 customer_lead_time
 driver_idle_time
 driver_merchant_wait_duration
@@ -51,11 +48,16 @@ store_revenue
 platform_revenue
 driver_completion_rate
 total_emission_g_co2
+total_emission_g_co
+total_emission_g_nox
+total_emission_g_pm
 ```
 
-Lima kolom pertama nominal; sembilan kolom terakhir numerik (*scale*). Waktu
+Tahap 2 mengganti `store_selection` dan `pickup_order` dengan satu kolom
+`delivery_mode`, sehingga ada 15 kolom. Kedua kebijakan pilihan dicatat di
+metadata. Kolom ID dan faktor nominal. Dua belas kolom terakhir numerik (*scale*). Waktu
 memakai menit, nilai finansial memakai rupiah tanpa simbol/pemisah ribuan, dan
-completion rate memakai skala 0--100. Emisi memakai gram CO2. Nilai yang tidak
+completion rate memakai skala 0--100. Emisi memakai gram per polutan. Nilai yang tidak
 teramati ditulis kosong, bukan nol.
 
 ## Definisi variabel dependen
@@ -69,8 +71,6 @@ selesai, hanya pada kebutuhan yang selesai lengkap.
 
 - separated: `max(food.completed_tick, grocery.completed_tick) - food.created_tick`;
 - integrated: `integrated.completed_tick - food.created_tick`.
-
-Jeda 10 menit pada level `delayed` termasuk dalam pengalaman tunggu Customer.
 
 ### `driver_idle_time`
 
@@ -110,25 +110,32 @@ Integrated selesai jika order gabungan `COMPLETED`. Penyebut berbasis kebutuhan
 Customer agar unit perbandingan konsisten walaupun separated mempunyai dua order
 operasional.
 
-### `total_emission_g_co2`
+### Total emisi armada per polutan
 
-Total emisi seluruh Driver sepanjang satu run:
+Setiap total adalah jarak aktual seluruh Driver (km) dikalikan faktor polutan
+yang bersangkutan (g/km).
 
-```text
-total fleet movements * 30 gram CO2 per movement
-```
+| Kolom | Polutan | Faktor (g/km) |
+|---|---|---:|
+| `total_emission_g_co2` | CO₂ | 42 |
+| `total_emission_g_co` | CO | 0,834 |
+| `total_emission_g_nox` | NOₓ | 0,033 |
+| `total_emission_g_pm` | PM | 0,0035 |
 
-Satu perpindahan grid merepresentasikan 0,5 km dan faktor skenario adalah
-60 gram CO2/km. Perhitungan mencakup perjalanan order selesai maupun belum
-selesai pada akhir horizon. Idle dan menunggu merchant tidak menambah emisi.
+Setiap perpindahan aktual merepresentasikan 0,5 km. Perhitungan mencakup
+perjalanan menuju pickup dan semua perpindahan lain, termasuk order yang
+belum selesai. Idle dan menunggu merchant tidak menambah emisi.
 
 ## Seed dan metadata
 
 Setiap run menggunakan seed yang berbeda. `seed_id` dicatat pada CSV utama
-sebagai identifier run global yang dimulai dari 1 dan nilainya identik dengan
-random seed yang diberikan kepada engine. Pemetaan
+sebagai identifier run dengan nilai yang identik dengan seed engine. Pemetaan
 `(scenario_id, seed_id)`, level faktor, parameter tetap, dan urutan kolom juga
-disimpan di `metadata.json` pada direktori output yang sama.
+disimpan di `metadata.json` pada direktori output yang sama. Bagian
+`model_parameters` mencatat ambang pencocokan, distribusi persiapan, nilai
+tetap food dan grocery, serta faktor emisi. Metadata Tahap 2 juga mencatat file Tahap 1 dan skenario
+integrated yang dipilih peneliti. Kedua tahap memakai parameter tersebut secara
+konsisten.
 
 Output eksperimen terdahulu tidak dihitung ulang dan tetap harus dibaca dengan
 kontrak yang berlaku ketika output tersebut dibuat.

@@ -1,9 +1,9 @@
-"""Between-subject 2 x 2 x 2 food-grocery delivery experiment.
+"""Two-stage independent food-grocery delivery experiment.
 
 Run: python -B src/simulation_experiments.py --replications 30
 
-Every row is one independent simulated day. The seed ID and random seed are
-identical consecutive integers from 1 through the total number of runs.
+Stage 1 evaluates nine integrated configurations. Stage 2 compares a manually
+selected configuration with separated delivery using new simulated days.
 """
 from __future__ import annotations
 
@@ -20,30 +20,40 @@ if __package__:
     from .simulation_engine import (DEFAULT_DEMAND_CSV, IntegratedDeliveryModel,
                                     SimulationConfig, build_experiment_scenario)
     from .simulation_parameters import (DEFAULT_REPLICATIONS,
-        DAILY_CUSTOMERS, NUM_DRIVERS, NUM_RESTAURANTS, NUM_STORES,
-        POLICY_FIXED_PICKUP_ORDER, POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS)
+        DAILY_CUSTOMERS, NUM_DRIVERS, NUM_RESTAURANTS, NUM_STORES, TIMEOUT,
+        EMISSION_FACTORS_G_PER_KM, POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS,
+        TOTAL_EMISSION_COLUMNS, preparation_and_value_parameters)
 else:
     from simulation_engine import (DEFAULT_DEMAND_CSV, IntegratedDeliveryModel,
                                    SimulationConfig, build_experiment_scenario)
     from simulation_parameters import (DEFAULT_REPLICATIONS,
-        DAILY_CUSTOMERS, NUM_DRIVERS, NUM_RESTAURANTS, NUM_STORES,
-        POLICY_FIXED_PICKUP_ORDER, POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS)
+        DAILY_CUSTOMERS, NUM_DRIVERS, NUM_RESTAURANTS, NUM_STORES, TIMEOUT,
+        EMISSION_FACTORS_G_PER_KM, POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS,
+        TOTAL_EMISSION_COLUMNS, preparation_and_value_parameters)
 
 
+STAGE_ONE_DESIGN = "stage 1: independent 3x3 full factorial (integrated)"
+STAGE_TWO_DESIGN = "stage 2: independent integrated vs separated"
 FACTOR_LEVELS = {
-    "delivery_mode": ("separated", "integrated"),
-    "store_preference": ("near_customer", "near_restaurant"),
-    "grocery_order_timing": ("immediate", "delayed"),
+    "store_selection": ("near_restaurant", "near_customer", "no_restriction"),
+    "pickup_order": ("grocery_first", "food_first", "nearest_first"),
 }
-FACTOR_NAMES = tuple(FACTOR_LEVELS)
+COMPARISON_LEVELS = {"delivery_mode": ("separated", "integrated")}
 FIXED_PARAMETERS = {
     "daily_customers": DAILY_CUSTOMERS,
     "num_drivers": NUM_DRIVERS,
     "num_restaurants": NUM_RESTAURANTS,
     "num_stores": NUM_STORES,
     "order_priority": "nearest",
-    "pickup_order": POLICY_FIXED_PICKUP_ORDER,
     "max_extra_service_ticks": POLICY_FIXED_MAX_EXTRA_SERVICE_TICKS,
+    "grocery_order_timing": "immediate",
+    "food_preparation_multiplier": 1.0,
+    "grocery_preparation_multiplier": 1.0,
+}
+MODEL_PARAMETERS = {
+    "matching_timeout_minutes": TIMEOUT,
+    **preparation_and_value_parameters(),
+    "emission_factors_g_per_km": {name: str(factor) for name, factor in EMISSION_FACTORS_G_PER_KM.items()},
 }
 DEPENDENT_VARIABLES = (
     "customer_lead_time",
@@ -54,17 +64,17 @@ DEPENDENT_VARIABLES = (
     "store_revenue",
     "platform_revenue",
     "driver_completion_rate",
-    "total_emission_g_co2",
+    *TOTAL_EMISSION_COLUMNS,
 )
 RESULT_COLUMNS = (
-    "scenario_id", "seed_id", *FACTOR_NAMES, *DEPENDENT_VARIABLES,
+    "scenario_id", "seed_id", *FACTOR_LEVELS, *DEPENDENT_VARIABLES,
 )
 
 
 def factorial_conditions() -> list[dict]:
-    """Return the eight cells of the balanced 2 x 2 x 2 design."""
-    products = itertools.product(*(FACTOR_LEVELS[name] for name in FACTOR_NAMES))
-    return [{"scenario_id": index, **dict(zip(FACTOR_NAMES, levels))}
+    """Return the nine integrated cells of the balanced 3 x 3 design."""
+    products = itertools.product(*FACTOR_LEVELS.values())
+    return [{"scenario_id": index, **dict(zip(FACTOR_LEVELS, levels))}
             for index, levels in enumerate(products, 1)]
 
 
@@ -74,80 +84,115 @@ def _metric_values(summary: dict) -> dict:
     return {name: summary[name] for name in DEPENDENT_VARIABLES}
 
 
-def _write_csv(path: Path, rows: list[dict]) -> None:
+def _write_csv(path: Path, rows: list[dict], columns: tuple[str, ...]) -> None:
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=RESULT_COLUMNS)
+        writer = csv.DictWriter(handle, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)
 
 
-def _engine_store_selection(store_preference: str) -> str:
+def _engine_store_selection(store_selection: str) -> str:
     return {"near_customer": "nearest_customer",
-            "near_restaurant": "nearest_restaurant"}[store_preference]
+            "near_restaurant": "nearest_restaurant",
+            "no_restriction": "uniform"}[store_selection]
 
 
 def run(args) -> Path:
-    if args.replications < 1:
+    return _run_experiment(
+        args.replications, args.output_dir, args.demand_csv, factorial_conditions(),
+        FACTOR_LEVELS, {**FIXED_PARAMETERS, "delivery_mode": "integrated"},
+        STAGE_ONE_DESIGN, seed_start=1,
+    )
+
+
+def run_comparison(args) -> Path:
+    stage_one_path = Path(args.stage_one_metadata).resolve()
+    with stage_one_path.open(encoding="utf-8") as handle:
+        stage_one = json.load(handle)
+    if stage_one.get("design") != STAGE_ONE_DESIGN or not stage_one.get("runs"):
+        raise ValueError("Provide metadata.json from a completed stage 1 experiment.")
+    if stage_one.get("model_parameters") != MODEL_PARAMETERS:
+        raise ValueError("Stage 1 must use the current matching, preparation, item value, and emission parameters.")
+    selected = next((condition for condition in stage_one["conditions"]
+                     if condition["scenario_id"] == args.scenario_id), None)
+    if selected is None:
+        raise ValueError("The selected scenario ID was not found in stage 1 metadata.")
+
+    conditions = [{"scenario_id": index, "delivery_mode": mode}
+                  for index, mode in enumerate(COMPARISON_LEVELS["delivery_mode"], 1)]
+    fixed = {
+        **{name: stage_one["fixed_parameters"][name] for name in FIXED_PARAMETERS},
+        "store_selection": selected["store_selection"],
+        "pickup_order": selected["pickup_order"],
+    }
+    return _run_experiment(
+        args.replications, args.output_dir, Path(stage_one["demand_csv"]), conditions,
+        COMPARISON_LEVELS, fixed, STAGE_TWO_DESIGN,
+        seed_start=max(record["seed"] for record in stage_one["runs"]) + 1,
+        selection={"stage_one_metadata": str(stage_one_path), **selected},
+    )
+
+
+def _run_experiment(replications: int, output_dir: Path | None, demand_csv: Path,
+                    conditions: list[dict], factor_levels: dict, fixed: dict,
+                    design: str, seed_start: int, selection: dict | None = None) -> Path:
+    if replications < 1:
         raise ValueError("At least one replication is required.")
-    conditions = factorial_conditions()
-    total_runs = len(conditions) * args.replications
-    output = (Path(args.output_dir) if args.output_dir else
+    total_runs = len(conditions) * replications
+    columns = ("scenario_id", "seed_id", *factor_levels, *DEPENDENT_VARIABLES)
+    output_prefix = "factorial_experiment" if selection is None else "delivery_comparison"
+    output = (Path(output_dir) if output_dir else
               Path("output/experiments") /
-              f"factorial_experiment_{datetime.now(timezone.utc):%Y%m%dT%H%M%S}")
+              f"{output_prefix}_{datetime.now(timezone.utc):%Y%m%dT%H%M%S}")
     output.mkdir(parents=True, exist_ok=False)
 
     rows = []
     seed_manifest = []
-    run_index = 0
     with tqdm(total=total_runs, desc="EXPERIMENT", unit="run", dynamic_ncols=True) as progress:
         for condition in conditions:
-            for _ in range(args.replications):
-                seed_id = run_index + 1
-                seed = seed_id
-                run_index += 1
-                progress.set_postfix(scenario=condition["scenario_id"],
-                                     seed_id=seed_id, seed=seed, refresh=True)
+            factors = {name: condition[name] for name in factor_levels}
+            parameters = {**fixed, **factors}
+            parameters["store_selection"] = _engine_store_selection(parameters["store_selection"])
+            for _ in range(replications):
+                seed = seed_start + len(seed_manifest)
+                progress.set_postfix(scenario=condition["scenario_id"], seed_id=seed,
+                                     seed=seed, refresh=True)
                 scenario = build_experiment_scenario(
-                    seed, args.demand_csv,
-                    FIXED_PARAMETERS["daily_customers"], FIXED_PARAMETERS["num_drivers"],
-                    FIXED_PARAMETERS["num_restaurants"], FIXED_PARAMETERS["num_stores"],
+                    seed, demand_csv, fixed["daily_customers"], fixed["num_drivers"],
+                    fixed["num_restaurants"], fixed["num_stores"],
                 )
                 config = SimulationConfig(
-                    p_integration=1.0, seed=seed, demand_csv=args.demand_csv,
-                    daily_customers=FIXED_PARAMETERS["daily_customers"],
-                    num_drivers=FIXED_PARAMETERS["num_drivers"],
-                    num_restaurants=FIXED_PARAMETERS["num_restaurants"],
-                    num_stores=FIXED_PARAMETERS["num_stores"],
-                    order_priority=FIXED_PARAMETERS["order_priority"],
-                    pickup_order=FIXED_PARAMETERS["pickup_order"],
-                    max_extra_service_ticks=FIXED_PARAMETERS["max_extra_service_ticks"],
-                    store_selection=_engine_store_selection(condition["store_preference"]),
-                    delivery_mode=condition["delivery_mode"],
-                    grocery_order_timing=condition["grocery_order_timing"],
+                    p_integration=float(parameters["delivery_mode"] == "integrated"),
+                    seed=seed, demand_csv=demand_csv, **parameters,
                 )
                 summary = IntegratedDeliveryModel(config, scenario=scenario).run()
                 rows.append({
                     "scenario_id": condition["scenario_id"],
-                    "seed_id": seed_id,
-                    **{name: condition[name] for name in FACTOR_NAMES},
+                    "seed_id": seed,
+                    **factors,
                     **_metric_values(summary),
                 })
                 seed_manifest.append({"scenario_id": condition["scenario_id"],
-                                      "seed_id": seed_id, "seed": seed})
+                                      "seed_id": seed, "seed": seed})
                 progress.update(1)
 
-    _write_csv(output / "experiment_results.csv", rows)
+    _write_csv(output / "experiment_results.csv", rows, columns)
     metadata = {
-        "design": "between-subject 2x2x2 full factorial",
-        "result_columns": RESULT_COLUMNS,
-        "factor_levels": FACTOR_LEVELS,
+        "design": design,
+        "result_columns": columns,
+        "factor_levels": factor_levels,
+        "conditions": conditions,
         "dependent_variables": DEPENDENT_VARIABLES,
-        "fixed_parameters": FIXED_PARAMETERS,
-        "seed_start": 1,
+        "fixed_parameters": fixed,
+        "model_parameters": MODEL_PARAMETERS,
+        "demand_csv": str(Path(demand_csv).resolve()),
+        "seed_start": seed_start,
         "seed_id_equals_random_seed": True,
         "unique_seed_per_run": True,
         "runs": seed_manifest,
     }
+    if selection is not None:
+        metadata["stage_one_selection"] = selection
     with (output / "metadata.json").open("w", encoding="utf-8") as handle:
         json.dump(metadata, handle, indent=2, default=str)
     return output
@@ -155,12 +200,28 @@ def run(args) -> Path:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Run the replicated 2x2x2 delivery experiment.")
+        description="Run the integrated 3x3 factorial or the independent delivery comparison.")
     parser.add_argument("--replications", type=int, default=DEFAULT_REPLICATIONS)
-    parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
+    parser.add_argument("--demand-csv", type=Path, help="Demand input for stage 1.")
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--stage-one-metadata", type=Path,
+                        help="Completed stage 1 metadata.json. Selects stage 2.")
+    parser.add_argument("--scenario-id", type=int,
+                        help="Manually selected integrated scenario ID from stage 1.")
     args = parser.parse_args(argv)
-    print(run(args))
+    if (args.stage_one_metadata is None) != (args.scenario_id is None):
+        parser.error("--stage-one-metadata and --scenario-id must be supplied together.")
+    if args.stage_one_metadata is not None and args.demand_csv is not None:
+        parser.error("Stage 2 uses the demand CSV recorded in stage 1 metadata.")
+    try:
+        if args.stage_one_metadata is None:
+            args.demand_csv = DEFAULT_DEMAND_CSV if args.demand_csv is None else args.demand_csv
+            output = run(args)
+        else:
+            output = run_comparison(args)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    print(output)
 
 
 if __name__ == "__main__":

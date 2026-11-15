@@ -2,8 +2,8 @@
 
 Source: source/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf.
 No mechanisms are inherited from the legacy dispatcher model.
-Run: python src/simulation_engine.py --p-integration 0.5
-The probability in this example is an explicit experiment input, not a default.
+Run: python src/simulation_engine.py --delivery-mode separated
+The CLI defaults to integrated delivery.
 Dependencies: Mesa 3.5.1, NumPy, pandas; Python >= 3.11.
 """
 
@@ -36,22 +36,26 @@ if __package__:
         ROOT, DEFAULT_DEMAND_CSV, GRID_WIDTH, GRID_HEIGHT, NUM_DRIVERS,
         NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TICKS_PER_HOUR, TIMEOUT,
         GROCERY_DELAY_TICKS,
-        DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
-        FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
+        DEFAULT_SEED, DEFAULT_DELIVERY_MODE, KM_PER_STEP, COST_PER_STEP, EMISSION_FACTORS_G_PER_KM,
+        FOOD_PREPARATION, FOOD_PREPARATION_BOUNDS, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
         TAX_RATE, DRIVER_PLATFORM_SHARE, DRIVER_DELIVERY_FEE_SHARE,
-        MERCHANT_PLATFORM_SHARE, FUEL_COST_PER_KM_RP,
+        MERCHANT_COMMISSION_RATE, MERCHANT_COMMISSION_MULTIPLIER,
+        MERCHANT_COMMISSION_REDUCTION_RATE, MERCHANT_PLATFORM_SHARE,
+        FUEL_COST_PER_KM_RP, preparation_and_value_parameters,
     )
 else:
     from simulation_parameters import (
         ROOT, DEFAULT_DEMAND_CSV, GRID_WIDTH, GRID_HEIGHT, NUM_DRIVERS,
         NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TICKS_PER_HOUR, TIMEOUT,
         GROCERY_DELAY_TICKS,
-        DEFAULT_SEED, P_INTEGRATION, KM_PER_STEP, COST_PER_STEP, EMISSION_PER_STEP,
-        FOOD_PREPARATION, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
+        DEFAULT_SEED, DEFAULT_DELIVERY_MODE, KM_PER_STEP, COST_PER_STEP, EMISSION_FACTORS_G_PER_KM,
+        FOOD_PREPARATION, FOOD_PREPARATION_BOUNDS, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
         TAX_RATE, DRIVER_PLATFORM_SHARE, DRIVER_DELIVERY_FEE_SHARE,
-        MERCHANT_PLATFORM_SHARE, FUEL_COST_PER_KM_RP,
+        MERCHANT_COMMISSION_RATE, MERCHANT_COMMISSION_MULTIPLIER,
+        MERCHANT_COMMISSION_REDUCTION_RATE, MERCHANT_PLATFORM_SHARE,
+        FUEL_COST_PER_KM_RP, preparation_and_value_parameters,
     )
 
 SPECIFICATION_PDF = ROOT / "source" / "Integrated_Food_Grocery_Delivery_Model_Documentation.pdf"
@@ -63,6 +67,16 @@ FINANCIAL_NOTE = (
     "These KPIs do not post payments or change revenue/profit. "
     "Tax and revenue equations are model assumptions from the specification."
 )
+
+
+def _emissions(distance_km: Decimal, *, total: bool = False) -> dict[str, Decimal]:
+    prefix = "total_" if total else ""
+    return {f"{prefix}emission_g_{pollutant}": distance_km * factor
+            for pollutant, factor in EMISSION_FACTORS_G_PER_KM.items()}
+
+
+def _legacy_co2_value(grams: Decimal) -> int | float:
+    return int(grams) if grams == grams.to_integral_value() else float(grams)
 
 
 class OrderType(StrEnum):
@@ -122,8 +136,8 @@ class SimulationConfig:
     max_extra_service_ticks: int | None = None
     order_priority: str = "nearest"
     fuel_cost_per_km_rp: Decimal | None = FUEL_COST_PER_KM_RP
-    # The factorial experiment uses these explicit policies.  None retains the
-    # legacy Bernoulli food-only/integrated behavior for standalone runs.
+    # The CLI and experiment pass an explicit mode. None retains the legacy
+    # Bernoulli food-only/integrated behavior for direct Python callers.
     delivery_mode: str | None = None
     grocery_order_timing: str = "immediate"
 
@@ -147,8 +161,8 @@ class SimulationConfig:
             object.__setattr__(self, name, float(value))
         if self.store_selection not in ("uniform", "nearest_restaurant", "nearest_customer"):
             raise ValueError("store_selection must be uniform, nearest_restaurant or nearest_customer.")
-        if self.pickup_order not in ("grocery_first", "food_first"):
-            raise ValueError("pickup_order must be grocery_first or food_first.")
+        if self.pickup_order not in ("grocery_first", "food_first", "nearest_first"):
+            raise ValueError("pickup_order must be grocery_first, food_first or nearest_first.")
         if self.order_priority not in ("highest_value", "nearest", "oldest"):
             raise ValueError("order_priority must be highest_value, nearest or oldest.")
         if self.delivery_mode not in (None, "separated", "integrated"):
@@ -209,6 +223,18 @@ class ExperimentScenario:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _draw_food_preparation(rng: np.random.Generator) -> int:
+    lower, upper = FOOD_PREPARATION_BOUNDS
+    while True:
+        duration = rng.normal(*FOOD_PREPARATION)
+        if lower <= duration <= upper:
+            return math.ceil(duration)
+
+
+def _draw_grocery_preparation(rng: np.random.Generator) -> int:
+    return math.ceil(rng.lognormal(*GROCERY_PREPARATION))
+
+
 def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND_CSV,
                               daily_customers: int = DAILY_CUSTOMERS,
                               num_drivers: int = NUM_DRIVERS,
@@ -232,9 +258,6 @@ def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND
         return tuple((int(rng.integers(GRID_WIDTH)),
                       int(rng.integers(GRID_HEIGHT))) for _ in range(count))
 
-    def nonnegative_normal(mean: float, std: float) -> int:
-        return math.ceil(max(0, order_rng.normal(mean, std)))
-
     _, schedule = build_demand_schedule(weights, demand_rng, config.daily_customers)
     orders = []
     for tick, count in enumerate(schedule):
@@ -246,10 +269,10 @@ def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND
                 integration_uniform=float(order_rng.random()),
                 restaurant_uniform=float(order_rng.random()),
                 store_uniform=float(order_rng.random()),
-                food_preparation=nonnegative_normal(*FOOD_PREPARATION),
-                food_item_value=nonnegative_normal(*FOOD_ITEM_VALUE),
-                grocery_preparation=nonnegative_normal(*GROCERY_PREPARATION),
-                grocery_item_value=nonnegative_normal(*GROCERY_ITEM_VALUE),
+                food_preparation=_draw_food_preparation(order_rng),
+                food_item_value=FOOD_ITEM_VALUE,
+                grocery_preparation=_draw_grocery_preparation(order_rng),
+                grocery_item_value=GROCERY_ITEM_VALUE,
             ))
     return ExperimentScenario(
         seed=seed,
@@ -312,10 +335,12 @@ def manhattan(a: tuple[int, int], b: tuple[int, int]) -> int:
 
 
 def merchant_revenue(item_value: int) -> Decimal:
-    """Merchant gross proceeds less the common modeled platform share."""
+    """Return gross merchant proceeds less the modeled commission."""
     value = Decimal(item_value)
     gross_proceeds = value * (1 + TAX_RATE)
-    return gross_proceeds * (1 - MERCHANT_PLATFORM_SHARE)
+    commission = (MERCHANT_COMMISSION_RATE * MERCHANT_COMMISSION_MULTIPLIER
+                  * value * (1 - MERCHANT_COMMISSION_REDUCTION_RATE))
+    return gross_proceeds - commission
 
 
 def elapsed(end: int | None, start: int | None) -> int | None:
@@ -380,6 +405,7 @@ class Order:
     settlement_tick: int | None = None
     driver_revenue: Decimal = ZERO
     platform_revenue: Decimal = ZERO
+    first_pickup_state: DriverState | None = None
 
     @property
     def components(self) -> tuple[MerchantOrderComponent, ...]:
@@ -476,12 +502,6 @@ class Merchant(mesa.Agent):
 
     def _can_handover(self, order: Order, component: MerchantOrderComponent) -> bool:
         driver = self.model.drivers_by_id.get(order.assigned_driver_id)
-        earlier_component_handed_over = True
-        if order.food is not None and order.grocery is not None:
-            if component is order.food and self.model.config.pickup_order == "grocery_first":
-                earlier_component_handed_over = order.grocery.status == ComponentStatus.HANDED_OVER
-            elif component is order.grocery and self.model.config.pickup_order == "food_first":
-                earlier_component_handed_over = order.food.status == ComponentStatus.HANDED_OVER
         return (
             component.status == ComponentStatus.READY
             and order.status == OrderStatus.ASSIGNED
@@ -489,7 +509,8 @@ class Merchant(mesa.Agent):
             and driver.current_order_id == order.order_id
             and driver.pos == self.pos
             and driver.state == self.pickup_state
-            and earlier_component_handed_over
+            and next((stop[1] for stop in driver._pickup_sequence(order)
+                      if stop[1].status != ComponentStatus.HANDED_OVER), None) is component
         )
 
     def _handle_timeout(self, component: MerchantOrderComponent):
@@ -530,8 +551,19 @@ class Driver(mesa.Agent):
         food = ("FOOD_PICKUP", order.food, DriverState.FOOD_TRAVEL, DriverState.FOOD_PICKUP)
         grocery = ("GROCERY_PICKUP", order.grocery,
                    DriverState.GROCERY_TRAVEL, DriverState.GROCERY_PICKUP)
-        sequence = (grocery, food) if self.model.config.pickup_order == "grocery_first" else (food, grocery)
-        return tuple(stop for stop in sequence if stop[1] is not None)
+        if order.food is None:
+            return (grocery,)
+        if order.grocery is None:
+            return (food,)
+        if order.first_pickup_state is not None:
+            grocery_first = order.first_pickup_state == DriverState.GROCERY_TRAVEL
+        elif self.model.config.pickup_order == "nearest_first":
+            grocery_pos = self.model.merchants_by_id[order.grocery.merchant_id].pos
+            food_pos = self.model.merchants_by_id[order.food.merchant_id].pos
+            grocery_first = manhattan(self.pos, grocery_pos) <= manhattan(self.pos, food_pos)
+        else:
+            grocery_first = self.model.config.pickup_order == "grocery_first"
+        return (grocery, food) if grocery_first else (food, grocery)
 
     @property
     def target_pos(self) -> tuple[int, int] | None:
@@ -576,24 +608,23 @@ class Driver(mesa.Agent):
             if self.model.config.order_priority == "oldest":
                 return age_priority, distance, order.order_id
             return distance, age_priority, order.order_id
-        eligible = []
-        for order in candidates:
-            if order.food is not None and order.grocery is not None:
+        limit = self.model.config.max_extra_service_ticks
+        if limit is not None:
+            def within_limit(order):
+                if order.food is None or order.grocery is None:
+                    return True
+                first, second = (self.model.merchants_by_id[stop[1].merchant_id].pos
+                                 for stop in self._pickup_sequence(order))
                 food_pos = self.model.merchants_by_id[order.food.merchant_id].pos
-                grocery_pos = self.model.merchants_by_id[order.grocery.merchant_id].pos
-                first, second = ((grocery_pos, food_pos) if self.model.config.pickup_order == "grocery_first"
-                                 else (food_pos, grocery_pos))
                 food_only_steps = manhattan(self.pos, food_pos) + manhattan(food_pos, order.customer_pos)
                 integrated_steps = (manhattan(self.pos, first) + manhattan(first, second)
                                     + manhattan(second, order.customer_pos))
-                extra_time = max(0, integrated_steps - food_only_steps)
-                if (self.model.config.max_extra_service_ticks is not None
-                        and extra_time > self.model.config.max_extra_service_ticks):
-                    continue
-            eligible.append(order)
-        if not eligible:
+                return integrated_steps - food_only_steps <= limit
+            candidates = [order for order in candidates if within_limit(order)]
+        if not candidates:
             return
-        order = min(eligible, key=rank)
+        order = min(candidates, key=rank)
+        order.first_pickup_state = self._pickup_sequence(order)[0][2]
         order.status = OrderStatus.ASSIGNED
         order.assigned_driver_id = self.unique_id
         order.assigned_tick = self.model.tick_counter
@@ -601,7 +632,7 @@ class Driver(mesa.Agent):
         if self.completed_deliveries:
             self.between_order_idle_waits.append(self.model.tick_counter - self.idle_since_tick)
         self.current_order_id = order.order_id
-        self.state = self._pickup_sequence(order)[0][2]
+        self.state = order.first_pickup_state
 
     def _move(self, order: Order, state: DriverState):
         """PDF §1.8,1.17: choose an orthogonal step by squared Euclidean score."""
@@ -761,13 +792,6 @@ class IntegratedDeliveryModel(mesa.Model):
             agents.append(agent)
         return agents
 
-    def _normal_nonnegative_integer(self, mean: float, std: float) -> int:
-        return math.ceil(max(0, self.rng.normal(mean, std)))
-
-    def _food_preparation_duration(self) -> int:
-        """Draw a whole-minute food-ready offset from the fitted Meituan proxy."""
-        return self._normal_nonnegative_integer(*FOOD_PREPARATION)
-
     def _select_store(self, random_index: int, restaurant_pos: tuple[int, int],
                       customer_pos: tuple[int, int]):
         if self.config.store_selection == "uniform":
@@ -792,10 +816,10 @@ class IntegratedDeliveryModel(mesa.Model):
             restaurant = self.restaurants[int(self.rng.integers(len(self.restaurants)))]
             store = self._select_store(int(self.rng.integers(len(self.stores))),
                                        restaurant.pos, customer.pos)
-            food_preparation = self._food_preparation_duration()
-            food_item_value = self._normal_nonnegative_integer(*FOOD_ITEM_VALUE)
-            grocery_preparation = self._normal_nonnegative_integer(*GROCERY_PREPARATION)
-            grocery_item_value = self._normal_nonnegative_integer(*GROCERY_ITEM_VALUE)
+            food_preparation = _draw_food_preparation(self.rng)
+            food_item_value = FOOD_ITEM_VALUE
+            grocery_preparation = _draw_grocery_preparation(self.rng)
+            grocery_item_value = GROCERY_ITEM_VALUE
         else:
             restaurant_index = min(
                 int(exogenous.restaurant_uniform * len(self.restaurants)),
@@ -993,7 +1017,8 @@ class IntegratedDeliveryModel(mesa.Model):
         elapsed_driver_hours = len(self.drivers) * elapsed_ticks / TICKS_PER_HOUR
         busy_driver_hours = sum(d.busy_ticks for d in self.drivers) / TICKS_PER_HOUR
         travel_distance_km = moves * KM_PER_STEP
-        total_emission_units = moves * EMISSION_PER_STEP
+        total_emissions = _emissions(travel_distance_km, total=True)
+        co2_grams = _legacy_co2_value(total_emissions["total_emission_g_co2"])
         driver_revenue_total = sum((d.revenue for d in self.drivers), ZERO)
         restaurant_revenue = sum((m.revenue for m in self.restaurants), ZERO)
         store_revenue = sum((m.revenue for m in self.stores), ZERO)
@@ -1017,12 +1042,13 @@ class IntegratedDeliveryModel(mesa.Model):
                                                     if busy_driver_hours else None),
             "service_units_per_km": (completed_service_units / float(travel_distance_km)
                                      if travel_distance_km else None),
-            "emission_intensity_per_service_unit": (total_emission_units / completed_service_units
+            "emission_intensity_per_service_unit": (co2_grams / completed_service_units
                                                      if completed_service_units else None),
             "movement_count": moves,
             "travel_distance_km": travel_distance_km,
             "driver_operating_cost": moves * COST_PER_STEP,
-            "emission_units": total_emission_units,
+            "emission_units": co2_grams,
+            **total_emissions,
             "driver_revenue": driver_revenue_total,
             "restaurant_revenue": restaurant_revenue,
             "store_revenue": store_revenue,
@@ -1108,6 +1134,8 @@ class IntegratedDeliveryModel(mesa.Model):
         for kind in ("food", "grocery"):
             key = f"{kind}_pickup_wait_ticks"
             row[f"{key}_so_far"] = row.pop(key)
+        travel_distance_km = order.movement_count * KM_PER_STEP
+        emissions = _emissions(travel_distance_km)
         row.update(order.time_metrics())
         row.update({
             "customer_x": order.customer_pos[0], "customer_y": order.customer_pos[1],
@@ -1116,9 +1144,10 @@ class IntegratedDeliveryModel(mesa.Model):
             "food_item_value": order.food.item_value if order.food is not None else 0,
             "grocery_item_value": order.grocery.item_value if order.grocery is not None else 0,
             "movement_count": order.movement_count,
-            "travel_distance_km": order.movement_count * KM_PER_STEP,
+            "travel_distance_km": travel_distance_km,
             "driver_operating_cost": order.movement_count * COST_PER_STEP,
-            "emission_units": order.movement_count * EMISSION_PER_STEP,
+            "emission_units": _legacy_co2_value(emissions["emission_g_co2"]),
+            **emissions,
             "merchant_revenue": sum((c.settled_revenue for c in order.components), ZERO),
             "driver_profit": order.driver_revenue - order.movement_count * COST_PER_STEP,
             "active_at_export": order.order_id in self.active_orders,
@@ -1127,6 +1156,8 @@ class IntegratedDeliveryModel(mesa.Model):
 
     def _driver_row(self, driver: Driver) -> dict:
         orders = [o for o in self.orders.values() if o.assigned_driver_id == driver.unique_id]
+        travel_distance_km = driver.movement_count * KM_PER_STEP
+        emissions = _emissions(travel_distance_km)
         return {
             "driver_id": driver.unique_id, "x": driver.pos[0], "y": driver.pos[1],
             "state": driver.state, "current_order_id": driver.current_order_id,
@@ -1134,9 +1165,10 @@ class IntegratedDeliveryModel(mesa.Model):
             "delivered_order_count": sum(o.delivered_tick is not None for o in orders),
             "completed_order_count": sum(o.status == OrderStatus.COMPLETED for o in orders),
             "movement_count": driver.movement_count,
-            "travel_distance_km": driver.movement_count * KM_PER_STEP,
+            "travel_distance_km": travel_distance_km,
             "operating_cost": driver.movement_count * COST_PER_STEP,
-            "emission_units": driver.movement_count * EMISSION_PER_STEP,
+            "emission_units": _legacy_co2_value(emissions["emission_g_co2"]),
+            **emissions,
             "busy_ticks": driver.busy_ticks,
             "utilization": driver.busy_ticks / self.tick_counter if self.tick_counter else None,
             "food_pickup_wait_ticks_so_far": sum(o.food_pickup_wait_ticks for o in orders),
@@ -1161,7 +1193,7 @@ class IntegratedDeliveryModel(mesa.Model):
         }
 
     def experiment_metrics(self) -> dict:
-        """Return legacy diagnostics plus the active eight experiment outcomes."""
+        """Return the experiment outcomes and operational diagnostics."""
         orders = list(self.orders.values())
         completed = [o for o in orders if o.status == OrderStatus.COMPLETED]
         assigned = [o for o in orders if o.assigned_tick is not None]
@@ -1195,8 +1227,7 @@ class IntegratedDeliveryModel(mesa.Model):
                                               / len(orders) if orders else None),
             "platform_matching_time_minutes": minutes(o.assigned_tick - o.created_tick for o in assigned),
             "platform_revenue_rp": sum((o.platform_revenue for o in orders if o.settled), ZERO),
-            "total_emission_g_co2": (
-                Decimal(sum(d.movement_count for d in self.drivers)) * Decimal(str(EMISSION_PER_STEP))),
+            **_emissions(distance, total=True),
         }
         for subject, kind, merchants in (("restaurant", "food", self.restaurants),
                                          ("store", "grocery", self.stores)):
@@ -1205,7 +1236,7 @@ class IntegratedDeliveryModel(mesa.Model):
             # Handover is an instantaneous event; preparation/pickup waiting is separate.
             metrics[f"{subject}_handover_time_minutes"] = 0.0 if handed else None
             metrics[f"{subject}_total_revenue_rp"] = sum((m.revenue for m in merchants), ZERO)
-        if self.config.p_integration == 0:
+        if self.config.delivery_mode is None and self.config.p_integration == 0:
             # Grocery service is not applicable in a food-only run.
             metrics["store_handover_time_minutes"] = None
             metrics["store_total_revenue_rp"] = None
@@ -1282,7 +1313,7 @@ class IntegratedDeliveryModel(mesa.Model):
             except PackageNotFoundError:
                 packages[name] = None
         return {
-            "schema_version": 8 if self.experiment_scenario is not None else 7,
+            "schema_version": 12 if self.experiment_scenario is not None else 11,
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed,
@@ -1307,21 +1338,13 @@ class IntegratedDeliveryModel(mesa.Model):
                          "stores": self.config.num_stores, "daily_customers": self.config.daily_customers,
                          "horizon_ticks": HORIZON, "timeout_ticks": TIMEOUT,
                          "km_per_step": KM_PER_STEP, "cost_per_step": COST_PER_STEP,
-                         "emission_units_per_step": EMISSION_PER_STEP},
+                         "emission_units_per_step": _legacy_co2_value(KM_PER_STEP * EMISSION_FACTORS_G_PER_KM["co2"]),
+                         "emission_factors_g_per_km": EMISSION_FACTORS_G_PER_KM.copy()},
             "parameter_file": {"path": str(Path(__file__).with_name("simulation_parameters.py")),
                                "sha256": hashlib.sha256(
                                    Path(__file__).with_name("simulation_parameters.py").read_bytes()
                                ).hexdigest()},
-            "distribution_parameters": {
-                "food_preparation_mean_std": FOOD_PREPARATION,
-                "food_preparation_model": "Normal; clamp below zero; ceil to whole-minute ticks",
-                "food_preparation_source": ("Meituan positive estimated-ready offset "
-                                            "(estimate_meal_prepare_time - order_push_time) / 60; "
-                                            "proxy, not observed cooking duration"),
-                "food_item_value_mean_std": FOOD_ITEM_VALUE,
-                "grocery_preparation_mean_std": GROCERY_PREPARATION,
-                "grocery_item_value_mean_std": GROCERY_ITEM_VALUE,
-            },
+            "distribution_parameters": preparation_and_value_parameters(),
             "financial_parameters": {
                 "delivery_minimum_fee": DELIVERY_MINIMUM_FEE,
                 "delivery_fee_per_km": DELIVERY_FEE_PER_KM,
@@ -1330,6 +1353,9 @@ class IntegratedDeliveryModel(mesa.Model):
                 "driver_delivery_fee_share": DRIVER_DELIVERY_FEE_SHARE,
                 "merchant_platform_share": MERCHANT_PLATFORM_SHARE,
                 "merchant_share_basis": "item value plus modeled tax",
+                "merchant_commission_rate": MERCHANT_COMMISSION_RATE,
+                "merchant_commission_multiplier": MERCHANT_COMMISSION_MULTIPLIER,
+                "merchant_commission_reduction_rate": MERCHANT_COMMISSION_REDUCTION_RATE,
             },
             "demand_input": {"path": str(self.config.demand_csv), "sha256": self.demand_sha256,
                              "hour_column": "hour", "weight_column": "avg_demand",
@@ -1375,7 +1401,7 @@ class IntegratedDeliveryModel(mesa.Model):
                 "service_units_per_driver_hour": "completed_service_units / (drivers * elapsed_ticks / 60)",
                 "service_units_per_busy_driver_hour": "completed_service_units / (driver_busy_ticks / 60)",
                 "service_units_per_km": "completed_service_units / travel_distance_km",
-                "emission_intensity_per_service_unit": "emission_units / completed_service_units; model emission units, not calibrated CO2e",
+                "emission_intensity_per_service_unit": "total_emission_g_co2 / completed_service_units",
                 "food_service_protection": "food-prefixed diagnostics cover only orders containing a food component",
                 "integrated_customer_experience": "completion, cancellation, unfinished, and mean completion and component pickup waits restricted to integrated orders; null when no integrated orders exist",
                 "experiment_customer_lead_time": "mean from food request to completion of every expected order for completed customer requests",
@@ -1386,7 +1412,8 @@ class IntegratedDeliveryModel(mesa.Model):
                 "missing_values": "CSV blank / JSON null; no zero substitution for unobserved metrics",
                 "money_encoding": "exact Decimal values; CSV decimal text / JSON strings, unrounded",
                 "customer_payment": "quoted payment; settled_customer_payment includes only COMPLETED orders",
-                "emission_units": "model units per PDF; no physical mass unit inferred",
+                "emission_units": "compatibility field for grams of CO2",
+                "emissions": "actual travel distance in km times each pollutant factor; grams per pollutant",
             },
             "hourly_weights": self.hourly_weights.tolist(),
             "hourly_demand": list(self.hourly_demand),
@@ -1422,7 +1449,8 @@ class IntegratedDeliveryModel(mesa.Model):
                           "completion_total_ticks", "cancellation_wait_ticks", "food_pickup_wait_ticks",
                           "grocery_pickup_wait_ticks", "customer_x", "customer_y", "restaurant_id", "store_id",
                           "food_item_value", "grocery_item_value", "movement_count", "travel_distance_km",
-                          "driver_operating_cost", "emission_units", "merchant_revenue", "driver_profit",
+                          "driver_operating_cost", "emission_units", *_emissions(ZERO),
+                          "merchant_revenue", "driver_profit",
                           "active_at_export"]
         component_columns = [f.name for f in fields(MerchantOrderComponent)] + [
             "planned_ready_tick", "order_status"]
@@ -1454,9 +1482,9 @@ def _json_default(value):
 
 def add_simulation_arguments(parser: argparse.ArgumentParser):
     """Shared CLI contract for the engine and its visualizer."""
-    parser.add_argument("--p-integration", type=float, default=P_INTEGRATION,
-                        required=P_INTEGRATION is None,
-                        help="Integration probability, 0..1; required when P_INTEGRATION is None.")
+    parser.add_argument("--delivery-mode", choices=("integrated", "separated"),
+                        default=DEFAULT_DELIVERY_MODE,
+                        help=f"Delivery mode for every customer (default: {DEFAULT_DELIVERY_MODE}).")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--demand-csv", type=Path, default=DEFAULT_DEMAND_CSV)
     parser.add_argument("--daily-customers", type=int, default=DAILY_CUSTOMERS)
@@ -1467,7 +1495,8 @@ def add_simulation_arguments(parser: argparse.ArgumentParser):
     parser.add_argument("--grocery-preparation-multiplier", type=float, default=1.0)
     parser.add_argument("--store-selection", choices=("uniform", "nearest_restaurant", "nearest_customer"),
                         default="uniform")
-    parser.add_argument("--pickup-order", choices=("grocery_first", "food_first"), default="grocery_first")
+    parser.add_argument("--pickup-order", choices=("grocery_first", "food_first", "nearest_first"),
+                        default="grocery_first")
     parser.add_argument("--max-extra-service-ticks", type=int, default=None,
                         help="Maximum added travel ticks versus food-only routing; None disables the limit.")
     parser.add_argument("--order-priority", choices=("highest_value", "nearest", "oldest"), default="nearest")
@@ -1476,7 +1505,8 @@ def add_simulation_arguments(parser: argparse.ArgumentParser):
 
 
 def config_from_args(args: argparse.Namespace) -> SimulationConfig:
-    return SimulationConfig(p_integration=args.p_integration, seed=args.seed, demand_csv=args.demand_csv,
+    return SimulationConfig(p_integration=float(args.delivery_mode == "integrated"),
+                            delivery_mode=args.delivery_mode, seed=args.seed, demand_csv=args.demand_csv,
                             daily_customers=args.daily_customers, num_drivers=args.num_drivers,
                             num_restaurants=args.num_restaurants, num_stores=args.num_stores,
                             food_preparation_multiplier=args.food_preparation_multiplier,
@@ -1499,7 +1529,9 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Finished {result['elapsed_ticks']} ticks; generated {result['generated_orders']} orders.")
     print(f"Completed: {result['completed_orders']} | Cancelled: {result['cancelled_orders']} | "
           f"Still active: {result['active_orders']}")
-    print(f"Travel: {result['travel_distance_km']} km | Emission: {result['emission_units']} model units")
+    emissions = " | ".join(f"{species.upper()}: {result[f'total_emission_g_{species}']:f} g"
+                           for species in EMISSION_FACTORS_G_PER_KM)
+    print(f"Travel: {result['travel_distance_km']} km | Emissions: {emissions}")
     print(f"Driver revenue: Rp{result['driver_revenue']:,.2f} | Profit: Rp{result['driver_profit']:,.2f}")
     print(FINANCIAL_NOTE)
     print(f"Results: {destination}")
