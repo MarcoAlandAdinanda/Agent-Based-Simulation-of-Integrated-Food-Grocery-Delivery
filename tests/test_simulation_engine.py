@@ -105,7 +105,7 @@ class DemandTests(unittest.TestCase):
     def test_baseline_populations_and_no_order_agents(self):
         model = fixture_model(1)
         self.assertEqual((model.grid.width, model.grid.height, model.grid.torus), (50, 50, False))
-        self.assertEqual((len(model.drivers), len(model.restaurants), len(model.stores)), (25, 15, 15))
+        self.assertEqual((len(model.drivers), len(model.restaurants), len(model.stores)), (30, 50, 50))
         initial = len(model.agents)
         order = fixture_order(model)
         self.assertEqual(len(model.agents), initial + 1)
@@ -116,11 +116,11 @@ class DemandTests(unittest.TestCase):
     def test_preparation_distributions_and_fixed_item_values(self):
         model = fixture_model(1)
         model.rng = Mock(wraps=model.rng)
-        model.rng.normal.side_effect = [4.99, 120.01, 17.1]
-        model.rng.lognormal.return_value = 10.01
+        model.rng.normal.side_effect = [4.99, 120.01, 17.1, 4.99, 120.01, 10.01]
         order = model._create_order()
-        self.assertEqual([call.args for call in model.rng.normal.call_args_list], [FOOD_PREPARATION] * 3)
-        model.rng.lognormal.assert_called_once_with(*GROCERY_PREPARATION)
+        self.assertEqual(GROCERY_PREPARATION, (12.61, 9.68))
+        self.assertEqual([call.args for call in model.rng.normal.call_args_list],
+                         [FOOD_PREPARATION] * 3 + [GROCERY_PREPARATION] * 3)
         self.assertEqual([c.preparation_duration for c in order.components], [18, 11])
         self.assertEqual([c.item_value for c in order.components], [50_000, 50_000])
 
@@ -577,7 +577,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
         self.assertEqual(order.first_pickup_moves, 7)
         self.assertEqual(model._driver_row(driver)["travel_distance_km"], Decimal("3.5"))
         self.assertEqual(model._driver_row(driver)["operating_cost"], Decimal(1400))
-        self.assertEqual(model._driver_row(driver)["emission_units"], 147)
+        self.assertEqual(model._driver_row(driver)["emission_units"], 290.71)
         # Unlike Manhattan score plus tuple tie-breaking, Euclidean favors x here.
         model.grid.move_agent(driver, (0, 0))
         model.grid.move_agent(merchant, (4, 3))
@@ -625,26 +625,24 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                     self.assertEqual(Decimal(row["travel_distance_km"]), Decimal("0.5"))
                     self.assertEqual(Decimal(row["billable_distance_km"]), quoted)
                     self.assertEqual(Decimal(row["driver_operating_cost"]), Decimal(200))
-                    self.assertEqual(int(row["emission_units"]), 21)
+                    self.assertEqual(Decimal(row["emission_units"]), Decimal("41.53"))
                     summary = json.loads((destination / "summary.json").read_text())
                     with (destination / "drivers.csv").open(newline="", encoding="utf-8") as handle:
                         driver_row = next(d for d in csv.DictReader(handle)
                                           if int(d["driver_id"]) == driver.unique_id)
                     with (destination / "kpi_ticks.csv").open(newline="", encoding="utf-8") as handle:
                         tick = list(csv.DictReader(handle))[-1]
-                    for pollutant, expected in (("co2", "21"), ("co", "0.417"),
-                                                ("nox", "0.0165"), ("pm", "0.00175")):
-                        field = f"emission_g_{pollutant}"
-                        self.assertEqual(Decimal(row[field]), Decimal(expected))
-                        self.assertEqual(Decimal(driver_row[field]), Decimal(expected))
-                        self.assertEqual(Decimal(summary[f"total_{field}"]), Decimal(expected))
-                        self.assertEqual(Decimal(tick[f"total_{field}"]), Decimal(expected))
+                    expected = Decimal("41.53")
+                    self.assertEqual(Decimal(row["emission_g_co2e"]), expected)
+                    self.assertEqual(Decimal(driver_row["emission_g_co2e"]), expected)
+                    self.assertEqual(Decimal(summary["total_emission_g_co2e"]), expected)
+                    self.assertEqual(Decimal(tick["total_emission_g_co2e"]), expected)
                     metadata = json.loads((destination / "metadata.json").read_text())
-                    self.assertEqual(metadata["schema_version"], 11)
+                    self.assertEqual(metadata["schema_version"], 13)
                     self.assertEqual(metadata["baseline"]["emission_factors_g_per_km"],
-                                     {"co2": "42", "co": "0.834", "nox": "0.033", "pm": "0.0035"})
-                    self.assertEqual(metadata["financial_parameters"]["delivery_minimum_fee"], "9000")
-                    self.assertEqual(metadata["financial_parameters"]["delivery_fee_per_km"], "2250")
+                                     {"co2e": "83.06"})
+                    self.assertEqual(metadata["financial_parameters"]["delivery_minimum_fee"], "11200")
+                    self.assertEqual(metadata["financial_parameters"]["delivery_fee_per_km"], "2800")
                     self.assertEqual(metadata["financial_parameters"]["driver_platform_share"], "0.08")
                     self.assertEqual(metadata["financial_parameters"]["driver_delivery_fee_share"], "0.92")
                     self.assertEqual(
@@ -672,7 +670,7 @@ class MatchingMovementFinanceTests(unittest.TestCase):
                                  quoted + Decimal(order.first_pickup_moves) * Decimal("0.5"))
 
     def test_billable_legs_quotes_and_exact_settlement(self):
-        for probability, expected_steps, expected_fee in ((0, 10, 11250), (1, 12, 13500)):
+        for probability, expected_steps, expected_fee in ((0, 10, 14000), (1, 12, 16800)):
             with self.subTest(probability=probability):
                 model = fixture_model(probability)
                 for restaurant in model.restaurants:
@@ -770,7 +768,7 @@ class CancellationKpiTests(unittest.TestCase):
                         tables[name] = list(reader)
                 summary = json.loads((destination / "summary.json").read_text())
                 metadata = json.loads((destination / "metadata.json").read_text())
-                self.assertEqual(metadata["schema_version"], 11)
+                self.assertEqual(metadata["schema_version"], 13)
                 self.assertNotIn("UNRESOLVED", json.dumps([summary, metadata]))
                 self.assertEqual(summary["run_status"], "PARTIAL")
                 for kind, label, expected_value in (("FOOD", "restaurant", 30000),
@@ -817,7 +815,7 @@ class FullRunAndExportTests(unittest.TestCase):
         self.assertEqual(summary["merchant_revenue"], sum(c.settled_revenue for o in model.orders.values() for c in o.components))
         self.assertEqual(summary["settled_customer_payment"], summary["driver_revenue"] + summary["merchant_revenue"] + summary["platform_revenue"])
         self.assertEqual(summary["driver_profit"], summary["driver_revenue"] - summary["driver_operating_cost"])
-        self.assertEqual((len(model.restaurants), len(model.stores)), (15, 15))
+        self.assertEqual((len(model.restaurants), len(model.stores)), (50, 50))
         self.assertTrue(all(m.pos is not None for m in model.merchants_by_id.values()))
         self.assertTrue(0 <= summary["driver_utilization"] <= 1)
         completed_integrated = sum(
@@ -937,9 +935,9 @@ class FullRunAndExportTests(unittest.TestCase):
                     if name == "kpi_ticks.csv":
                         self.assertIn("restaurant_preparing_cancelled_units", reader.fieldnames)
                         self.assertIn("store_preparing_cancelled_product_value", reader.fieldnames)
-                        self.assertIn("total_emission_g_pm", reader.fieldnames)
+                        self.assertIn("total_emission_g_co2e", reader.fieldnames)
                     if name == "orders.csv":
-                        self.assertIn("emission_g_pm", reader.fieldnames)
+                        self.assertIn("emission_g_co2e", reader.fieldnames)
                     self.assertEqual(list(reader), [])
         self.assertEqual(model.tick_counter, 0)
 

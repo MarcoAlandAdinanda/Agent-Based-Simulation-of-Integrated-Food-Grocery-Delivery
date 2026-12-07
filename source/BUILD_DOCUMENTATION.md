@@ -4,7 +4,7 @@ The editable source is `Integrated_Food_Grocery_Delivery_Model_Documentation.tex
 
 The current edition documents a $3\times3$ integrated factorial for Store
 selection and pickup order, followed by an independent comparison of the
-selected integrated configuration with separated delivery. Historical designs
+selected integrated configurations 3 and 5 with unrestricted separated delivery. Historical designs
 and their outputs retain their original definitions.
 
 The 15 November 2026 revision sets the matching threshold to eight minutes,
@@ -17,6 +17,10 @@ separate totals reported in grams.
 The controller is `src/simulation_experiments.py`. Each stage writes
 `experiment_results.csv` and `metadata.json`. Stage 1 has four nominal columns
 and 12 KPI columns. Stage 2 has three nominal columns and the same KPIs.
+Stage 2 compares `Integrated_3`, `Integrated_5`, and unrestricted `Separated`
+using 50 replications per level and distinct seeds 501–550, 551–600, and
+601–650. Its factor column is `service_configuration`; metadata records each
+level's policies and the two selected stage 1 scenario IDs.
 Rebuild the PDF after editing the TeX source. See `note/experiment_kpi_groups.md`
 for KPI definitions and units.
 
@@ -95,6 +99,23 @@ models. Existing simulation exports retain their original hash. This edition
 uses engine metadata schema 11 for standalone runs and 12 for runs with an
 experiment scenario. Metadata records the revised preparation distributions,
 item values, matching threshold, and emission factors in grams per kilometer.
+
+## Three-level stage 2 validation (19 November 2026)
+
+The full unittest suite passed **71 tests**. Controller tests use a model stub
+to verify all 150 planned rows, the exact seed blocks 501–550, 551–600 and
+601–650, configuration mapping, identical KPI schema, and rejection of seed
+overlap or incompatible stage 1 metadata. A real-engine smoke run using the
+completed 15 November stage 1 metadata ran one replication per level (seeds
+501, 502, 503). All three rows contained the 12 KPIs in the 15-column output.
+The full 150-run stage 2 experiment was not run as part of this implementation.
+
+The native PDF compiled without warnings. All 30 pages were rendered for layout
+inspection, with detailed inspection of the front page and experiment section
+on pages 19–20. The previous PDF was preserved as
+`backup/Integrated_Food_Grocery_Delivery_Model_Documentation.pre_stage2_three_level_20261119.pdf`.
+A fresh model export verified the published PDF SHA-256 without advancing
+simulation time. Earlier outputs retain their original definitions and hashes.
 
 ## Historical validation (27 September 2026)
 

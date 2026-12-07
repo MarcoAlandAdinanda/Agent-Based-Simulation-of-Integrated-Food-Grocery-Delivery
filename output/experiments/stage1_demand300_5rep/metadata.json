@@ -1,0 +1,359 @@
+{
+  "design": "stage 1: independent 3x3 full factorial (integrated)",
+  "result_columns": [
+    "scenario_id",
+    "seed_id",
+    "store_selection",
+    "pickup_order",
+    "customer_lead_time",
+    "driver_idle_time",
+    "driver_merchant_wait_duration",
+    "driver_profit",
+    "restaurant_revenue",
+    "store_revenue",
+    "platform_revenue",
+    "driver_completion_rate",
+    "total_emission_g_co2e"
+  ],
+  "factor_levels": {
+    "store_selection": [
+      "near_restaurant",
+      "near_customer",
+      "no_restriction"
+    ],
+    "pickup_order": [
+      "grocery_first",
+      "food_first",
+      "nearest_first"
+    ]
+  },
+  "conditions": [
+    {
+      "scenario_id": 1,
+      "store_selection": "near_restaurant",
+      "pickup_order": "grocery_first"
+    },
+    {
+      "scenario_id": 2,
+      "store_selection": "near_restaurant",
+      "pickup_order": "food_first"
+    },
+    {
+      "scenario_id": 3,
+      "store_selection": "near_restaurant",
+      "pickup_order": "nearest_first"
+    },
+    {
+      "scenario_id": 4,
+      "store_selection": "near_customer",
+      "pickup_order": "grocery_first"
+    },
+    {
+      "scenario_id": 5,
+      "store_selection": "near_customer",
+      "pickup_order": "food_first"
+    },
+    {
+      "scenario_id": 6,
+      "store_selection": "near_customer",
+      "pickup_order": "nearest_first"
+    },
+    {
+      "scenario_id": 7,
+      "store_selection": "no_restriction",
+      "pickup_order": "grocery_first"
+    },
+    {
+      "scenario_id": 8,
+      "store_selection": "no_restriction",
+      "pickup_order": "food_first"
+    },
+    {
+      "scenario_id": 9,
+      "store_selection": "no_restriction",
+      "pickup_order": "nearest_first"
+    }
+  ],
+  "dependent_variables": [
+    "customer_lead_time",
+    "driver_idle_time",
+    "driver_merchant_wait_duration",
+    "driver_profit",
+    "restaurant_revenue",
+    "store_revenue",
+    "platform_revenue",
+    "driver_completion_rate",
+    "total_emission_g_co2e"
+  ],
+  "fixed_parameters": {
+    "daily_customers": 300,
+    "num_drivers": 30,
+    "num_restaurants": 50,
+    "num_stores": 50,
+    "order_priority": "nearest",
+    "max_extra_service_ticks": null,
+    "grocery_order_timing": "immediate",
+    "food_preparation_multiplier": 1.0,
+    "grocery_preparation_multiplier": 1.0,
+    "delivery_mode": "integrated"
+  },
+  "model_parameters": {
+    "matching_timeout_minutes": 8,
+    "delivery_minimum_fee": "11200",
+    "delivery_fee_per_km": "2800",
+    "food_preparation": {
+      "distribution": "truncated_normal",
+      "mu_minutes": 17.0,
+      "sigma_minutes": 10.0,
+      "lower_minutes": 5,
+      "upper_minutes": 120,
+      "source": "https://doi.org/10.3390/urbansci8010017"
+    },
+    "grocery_preparation": {
+      "distribution": "truncated_normal",
+      "mu_minutes": 12.61,
+      "sigma_minutes": 9.68,
+      "lower_minutes": 5,
+      "upper_minutes": 120,
+      "source": "https://doi.org/10.3390/su16104270"
+    },
+    "rounding": "ceil to whole-minute ticks",
+    "food_item_value_rp": 50000,
+    "grocery_item_value_rp": 50000,
+    "emission_factors_g_per_km": {
+      "co2e": "83.06"
+    }
+  },
+  "demand_csv": "D:\\UGM\\Skripsi\\Agent-Based-Simulation-of-Integrated-Food-Grocery-Delivery\\dataset\\food_hourly_demand_profile.csv",
+  "seed_start": 1,
+  "replications_per_condition": 5,
+  "seed_id_equals_random_seed": true,
+  "unique_seed_per_run": true,
+  "runs": [
+    {
+      "scenario_id": 1,
+      "seed_id": 1,
+      "seed": 1
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 2,
+      "seed": 2
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 3,
+      "seed": 3
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 4,
+      "seed": 4
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 5,
+      "seed": 5
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 6,
+      "seed": 6
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 7,
+      "seed": 7
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 8,
+      "seed": 8
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 9,
+      "seed": 9
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 10,
+      "seed": 10
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 11,
+      "seed": 11
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 12,
+      "seed": 12
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 13,
+      "seed": 13
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 14,
+      "seed": 14
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 15,
+      "seed": 15
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 16,
+      "seed": 16
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 17,
+      "seed": 17
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 18,
+      "seed": 18
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 19,
+      "seed": 19
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 20,
+      "seed": 20
+    },
+    {
+      "scenario_id": 5,
+      "seed_id": 21,
+      "seed": 21
+    },
+    {
+      "scenario_id": 5,
+      "seed_id": 22,
+      "seed": 22
+    },
+    {
+      "scenario_id": 5,
+      "seed_id": 23,
+      "seed": 23
+    },
+    {
+      "scenario_id": 5,
+      "seed_id": 24,
+      "seed": 24
+    },
+    {
+      "scenario_id": 5,
+      "seed_id": 25,
+      "seed": 25
+    },
+    {
+      "scenario_id": 6,
+      "seed_id": 26,
+      "seed": 26
+    },
+    {
+      "scenario_id": 6,
+      "seed_id": 27,
+      "seed": 27
+    },
+    {
+      "scenario_id": 6,
+      "seed_id": 28,
+      "seed": 28
+    },
+    {
+      "scenario_id": 6,
+      "seed_id": 29,
+      "seed": 29
+    },
+    {
+      "scenario_id": 6,
+      "seed_id": 30,
+      "seed": 30
+    },
+    {
+      "scenario_id": 7,
+      "seed_id": 31,
+      "seed": 31
+    },
+    {
+      "scenario_id": 7,
+      "seed_id": 32,
+      "seed": 32
+    },
+    {
+      "scenario_id": 7,
+      "seed_id": 33,
+      "seed": 33
+    },
+    {
+      "scenario_id": 7,
+      "seed_id": 34,
+      "seed": 34
+    },
+    {
+      "scenario_id": 7,
+      "seed_id": 35,
+      "seed": 35
+    },
+    {
+      "scenario_id": 8,
+      "seed_id": 36,
+      "seed": 36
+    },
+    {
+      "scenario_id": 8,
+      "seed_id": 37,
+      "seed": 37
+    },
+    {
+      "scenario_id": 8,
+      "seed_id": 38,
+      "seed": 38
+    },
+    {
+      "scenario_id": 8,
+      "seed_id": 39,
+      "seed": 39
+    },
+    {
+      "scenario_id": 8,
+      "seed_id": 40,
+      "seed": 40
+    },
+    {
+      "scenario_id": 9,
+      "seed_id": 41,
+      "seed": 41
+    },
+    {
+      "scenario_id": 9,
+      "seed_id": 42,
+      "seed": 42
+    },
+    {
+      "scenario_id": 9,
+      "seed_id": 43,
+      "seed": 43
+    },
+    {
+      "scenario_id": 9,
+      "seed_id": 44,
+      "seed": 44
+    },
+    {
+      "scenario_id": 9,
+      "seed_id": 45,
+      "seed": 45
+    }
+  ]
+}

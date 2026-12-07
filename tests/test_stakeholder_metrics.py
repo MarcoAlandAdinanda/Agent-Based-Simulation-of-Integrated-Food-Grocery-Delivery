@@ -59,12 +59,12 @@ class StakeholderMetricTests(unittest.TestCase):
         self.assertEqual(k['restaurant_total_revenue_rp'], Decimal('30000'))
         self.assertEqual(k['store_total_revenue_rp'], Decimal('40000'))
         self.assertEqual(k['platform_revenue_rp'], Decimal('1000.123'))
-        self.assertEqual(k['total_emission_g_co2'], 210)
+        self.assertEqual(k['total_emission_g_co2e'], Decimal('415.30'))
         # Merchant waiting never adds emissions, including unfinished pickups.
         pending = fixture_order(model)
         pending.food_pickup_wait_ticks = 4
         k = model.experiment_metrics()
-        self.assertEqual(k['total_emission_g_co2'], 210)
+        self.assertEqual(k['total_emission_g_co2e'], Decimal('415.30'))
         self.assertEqual(k['driver_merchant_wait_time_minutes'], 8)
         self.assertEqual(k['driver_completion_rate_pct'], 50)
         self.assertEqual(k['driver_completion_rate'], 50)
@@ -78,10 +78,10 @@ class StakeholderMetricTests(unittest.TestCase):
                       'store_handover_time_minutes', 'store_total_revenue_rp'):
             self.assertIsNone(k[field])
         self.assertEqual(k['platform_revenue_rp'], 0)
-        self.assertEqual(k['total_emission_g_co2'], 0)
+        self.assertEqual(k['total_emission_g_co2e'], 0)
         self.assertEqual(k['driver_fuel_cost_rp'], 0)
         model.drivers[0].movement_count = 2
-        self.assertEqual(model.experiment_metrics()['total_emission_g_co2'], 42)
+        self.assertEqual(model.experiment_metrics()['total_emission_g_co2e'], Decimal('83.06'))
         self.assertEqual(model.experiment_metrics()['driver_fuel_cost_rp'], 400)
         order = fixture_order(model, duration=100)
         order.status = OrderStatus.CANCELLED
@@ -91,10 +91,10 @@ class StakeholderMetricTests(unittest.TestCase):
         self.assertIsNone(k['store_total_revenue_rp'])
         self.assertIsNone(k['customer_total_price_rp'])
         order.food_pickup_wait_ticks = 1
-        self.assertEqual(model.experiment_metrics()['total_emission_g_co2'], 42)
+        self.assertEqual(model.experiment_metrics()['total_emission_g_co2e'], Decimal('83.06'))
         model.drivers[0].movement_count = 0
         model.config = replace(model.config, fuel_cost_per_km_rp=0)
-        self.assertEqual(model.experiment_metrics()['total_emission_g_co2'], 0)
+        self.assertEqual(model.experiment_metrics()['total_emission_g_co2e'], 0)
         self.assertEqual(model.experiment_metrics()['driver_fuel_cost_rp'], 0)
 
     def test_store_applicable_without_transactions_has_zero_revenue(self):
@@ -113,12 +113,9 @@ class StakeholderMetricTests(unittest.TestCase):
         order.grocery_pickup_wait_ticks = 200
         summary = model.summary()
         metrics = model.experiment_metrics()
-        for pollutant, expected in (("co2", "210"), ("co", "4.17"),
-                                    ("nox", "0.165"), ("pm", "0.0175")):
-            field = f"total_emission_g_{pollutant}"
-            self.assertEqual(metrics[field], Decimal(expected))
-            self.assertEqual(summary[field], Decimal(expected))
-        self.assertEqual(summary['emission_units'], 210)
+        self.assertEqual(metrics['total_emission_g_co2e'], Decimal("415.30"))
+        self.assertEqual(summary['total_emission_g_co2e'], Decimal("415.30"))
+        self.assertEqual(summary['emission_units'], 415.3)
 
     def test_travel_and_wait_follow_driver_activations(self):
         from src.simulation_engine import DriverState

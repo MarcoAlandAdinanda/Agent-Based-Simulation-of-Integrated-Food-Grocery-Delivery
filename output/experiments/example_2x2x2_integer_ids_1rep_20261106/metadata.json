@@ -1,0 +1,89 @@
+{
+  "design": "between-subject 2x2x2 full factorial",
+  "result_columns": [
+    "scenario_id",
+    "seed_id",
+    "delivery_mode",
+    "store_preference",
+    "grocery_order_timing",
+    "customer_lead_time",
+    "driver_idle_time",
+    "driver_merchant_wait_duration",
+    "driver_profit",
+    "restaurant_revenue",
+    "store_revenue",
+    "platform_revenue",
+    "driver_completion_rate",
+    "total_emission_g_co2"
+  ],
+  "factor_levels": {
+    "delivery_mode": [
+      "separated",
+      "integrated"
+    ],
+    "store_preference": [
+      "near_customer",
+      "near_restaurant"
+    ],
+    "grocery_order_timing": [
+      "immediate",
+      "delayed"
+    ]
+  },
+  "dependent_variables": [
+    "customer_lead_time",
+    "driver_idle_time",
+    "driver_merchant_wait_duration",
+    "driver_profit",
+    "restaurant_revenue",
+    "store_revenue",
+    "platform_revenue",
+    "driver_completion_rate",
+    "total_emission_g_co2"
+  ],
+  "fixed_parameters": {
+    "daily_customers": 300,
+    "num_drivers": 50,
+    "num_restaurants": 15,
+    "num_stores": 15,
+    "order_priority": "nearest",
+    "pickup_order": "grocery_first",
+    "max_extra_service_ticks": null
+  },
+  "seed_start": 20261106,
+  "unique_seed_per_run": true,
+  "runs": [
+    {
+      "scenario_id": 1,
+      "seed_id": 20261106
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 20261107
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 20261108
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 20261109
+    },
+    {
+      "scenario_id": 5,
+      "seed_id": 20261110
+    },
+    {
+      "scenario_id": 6,
+      "seed_id": 20261111
+    },
+    {
+      "scenario_id": 7,
+      "seed_id": 20261112
+    },
+    {
+      "scenario_id": 8,
+      "seed_id": 20261113
+    }
+  ]
+}

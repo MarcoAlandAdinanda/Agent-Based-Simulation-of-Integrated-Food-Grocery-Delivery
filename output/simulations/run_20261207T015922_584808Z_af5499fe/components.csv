@@ -1,0 +1,7 @@
+order_id,merchant_id,kind,created_tick,preparation_duration,item_value,status,ready_tick,handed_over_tick,cancelled_tick,cancellation_event,settled_revenue,planned_ready_tick,order_status
+1,58,FOOD,10,34,50000,HANDED_OVER,44,44,,,45204.36100000,44,COMPLETED
+1,92,GROCERY,10,16,50000,HANDED_OVER,26,52,,,45204.36100000,26,COMPLETED
+2,47,FOOD,17,6,50000,HANDED_OVER,23,46,,,0,23,ASSIGNED
+2,105,GROCERY,17,17,50000,READY,34,,,,0,34,ASSIGNED
+3,54,FOOD,46,20,50000,READY,66,,,,0,66,ASSIGNED
+3,103,GROCERY,46,13,50000,READY,59,,,,0,59,ASSIGNED

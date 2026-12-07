@@ -71,10 +71,9 @@ class ExperimentControllerTests(unittest.TestCase):
             self.assertEqual(list(rows[0]), list(experiment.RESULT_COLUMNS))
             self.assertEqual(list(rows[0])[:4],
                              ["scenario_id", "seed_id", "store_selection", "pickup_order"])
-            self.assertEqual(len(experiment.RESULT_COLUMNS), 16)
-            self.assertEqual(experiment.RESULT_COLUMNS[-4:], (
-                "total_emission_g_co2", "total_emission_g_co", "total_emission_g_nox", "total_emission_g_pm"))
-            self.assertTrue(all(rows[0][column] for column in experiment.RESULT_COLUMNS[-4:]))
+            self.assertEqual(len(experiment.RESULT_COLUMNS), 13)
+            self.assertEqual(experiment.RESULT_COLUMNS[-1], "total_emission_g_co2e")
+            self.assertTrue(rows[0]["total_emission_g_co2e"])
             self.assertEqual(rows[0]["scenario_id"], "1")
             self.assertEqual(rows[0]["seed_id"], "1")
             self.assertEqual(rows[-1]["scenario_id"], "9")
@@ -100,51 +99,97 @@ class ExperimentControllerTests(unittest.TestCase):
                              {"immediate"})
             self.assertEqual(metadata["conditions"], experiment.factorial_conditions())
             self.assertEqual(metadata["model_parameters"]["matching_timeout_minutes"], 8)
-            self.assertEqual(metadata["fixed_parameters"]["num_drivers"], 25)
+            fixed = metadata["fixed_parameters"]
+            self.assertEqual((fixed["daily_customers"], fixed["num_drivers"],
+                              fixed["num_restaurants"], fixed["num_stores"]), (300, 30, 50, 50))
+            self.assertEqual(metadata["model_parameters"]["delivery_minimum_fee"], "11200")
+            self.assertEqual(metadata["model_parameters"]["delivery_fee_per_km"], "2800")
             self.assertEqual(metadata["model_parameters"]["emission_factors_g_per_km"],
-                             {"co2": "42", "co": "0.834", "nox": "0.033", "pm": "0.0035"})
+                             {"co2e": "83.06"})
             self.assertEqual(self.progress.update.call_count, 18)
 
-    def test_comparison_uses_selected_rules_and_fresh_independent_seeds(self):
+    def test_comparison_exports_two_levels_with_50_independent_seeds_each(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            stage_one = experiment.run(args_for(root / "stage_one"))
+            stage_one = experiment.run(args_for(root / "stage_one", replications=50))
             metadata_path = stage_one / "metadata.json"
-            output = root / "comparison"
-            with self.assertRaisesRegex(ValueError, "scenario ID was not found"):
-                experiment.run_comparison(args_for(output, stage_one_metadata=metadata_path,
-                                                   scenario_id=10))
-            self.assertFalse(output.exists())
-            experiment.run_comparison(args_for(output, stage_one_metadata=metadata_path,
-                                               scenario_id=6))
+            FakeModel.configs = []
+            output = experiment.run_comparison(args_for(
+                root / "comparison", stage_one_metadata=metadata_path, replications=50))
             with (output / "experiment_results.csv").open(newline="", encoding="utf-8") as handle:
                 rows = list(csv.DictReader(handle))
             metadata = json.loads((output / "metadata.json").read_text(encoding="utf-8"))
-            self.assertEqual(list(rows[0]), ["scenario_id", "seed_id", "delivery_mode",
-                                             *experiment.DEPENDENT_VARIABLES])
-            self.assertEqual(len(rows[0]), 15)
-            self.assertEqual([row["delivery_mode"] for row in rows],
-                             ["separated", "separated", "integrated", "integrated"])
-            self.assertEqual([row["seed_id"] for row in rows], ["19", "20", "21", "22"])
-            self.assertEqual(metadata["stage_one_selection"]["scenario_id"], 6)
-            self.assertEqual(metadata["seed_start"], 19)
+            self.assertEqual(list(rows[0]), ["scenario_id", "seed_id", "service_configuration",
+                                           *experiment.DEPENDENT_VARIABLES])
+            self.assertEqual(len(rows[0]), 12)
+            self.assertEqual(len(rows), 100)
+            self.assertEqual([int(row["seed_id"]) for row in rows], list(range(501, 601)))
+            self.assertEqual([run["seed"] for run in metadata["runs"]], list(range(501, 601)))
+            self.assertEqual([config.seed for config in FakeModel.configs], list(range(501, 601)))
+            expected = [
+                ("Integrated_5", "integrated", "nearest_customer", "food_first", 501, 5),
+                ("Separated", "separated", "uniform", "grocery_first", 551, None),
+            ]
+            for index, (level, mode, store, pickup, seed, origin) in enumerate(expected):
+                group = rows[index * 50:(index + 1) * 50]
+                self.assertEqual({row["scenario_id"] for row in group}, {str(index + 1)})
+                self.assertEqual({row["service_configuration"] for row in group}, {level})
+                self.assertEqual([int(row["seed_id"]) for row in group], list(range(seed, seed + 50)))
+                self.assertEqual(metadata["conditions"][index]["stage_one_scenario_id"], origin)
+                for config in FakeModel.configs[index * 50:(index + 1) * 50]:
+                    self.assertEqual(config.delivery_mode, mode)
+                    self.assertEqual(config.p_integration, float(mode == "integrated"))
+                    self.assertEqual(config.store_selection, store)
+                    self.assertEqual(config.pickup_order, pickup)
+                    self.assertEqual(config.num_drivers, 30)
+                    self.assertEqual(config.grocery_order_timing, "immediate")
+            self.assertEqual(metadata["seed_start"], 501)
+            self.assertEqual(metadata["replications_per_condition"], 50)
+            self.assertEqual(metadata["factor_levels"],
+                             {"service_configuration": [row[0] for row in expected]})
             self.assertEqual(metadata["model_parameters"], experiment.MODEL_PARAMETERS)
-            self.assertEqual([config.p_integration for config in FakeModel.configs[-4:]],
-                             [0.0, 0.0, 1.0, 1.0])
-            for config in FakeModel.configs[-4:]:
-                self.assertEqual(config.num_drivers, 25)
-                self.assertEqual(config.store_selection, "nearest_customer")
-                self.assertEqual(config.pickup_order, "nearest_first")
-                self.assertEqual(config.grocery_order_timing, "immediate")
+            self.assertEqual(metadata["stage_one_selection"]["conditions"],
+                             [experiment.factorial_conditions()[4]])
+            self.assertEqual(metadata["dependent_variables"], list(experiment.DEPENDENT_VARIABLES))
 
-            previous = json.loads(metadata_path.read_text(encoding="utf-8"))
-            previous["model_parameters"]["matching_timeout_minutes"] = 23
-            metadata_path.write_text(json.dumps(previous), encoding="utf-8")
-            old_comparison = root / "outdated_comparison"
-            with self.assertRaisesRegex(ValueError, "Stage 1 must use the current"):
-                experiment.run_comparison(args_for(old_comparison, stage_one_metadata=metadata_path,
-                                                   scenario_id=6))
-            self.assertFalse(old_comparison.exists())
+    def test_comparison_rejects_incompatible_metadata_before_writing(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stage_one = experiment.run(args_for(root / "stage_one"))
+            path = stage_one / "metadata.json"
+            original = path.read_text(encoding="utf-8")
+            for case, message in (("parameters", "Stage 1 must use the current"),
+                                  ("selection", "Stage 1 scenario 5 must use"),
+                                  ("population", "Stage 1 must use the current fixed"),
+                                  ("overlap", "seeds overlap"),
+                                  ("design", "completed stage 1")):
+                with self.subTest(case=case):
+                    metadata = json.loads(original)
+                    if case == "parameters":
+                        metadata["model_parameters"]["matching_timeout_minutes"] = 23
+                    elif case == "population":
+                        metadata["fixed_parameters"]["daily_customers"] = 100
+                    elif case == "selection":
+                        metadata["conditions"][4]["pickup_order"] = "grocery_first"
+                    elif case == "overlap":
+                        metadata["runs"][0]["seed"] = 502
+                    else:
+                        metadata["design"] = "other experiment"
+                    path.write_text(json.dumps(metadata), encoding="utf-8")
+                    output = root / case
+                    with self.assertRaisesRegex(ValueError, message):
+                        experiment.run_comparison(args_for(output, stage_one_metadata=path))
+                    self.assertFalse(output.exists())
+
+    def test_cli_defaults_to_50_replications_in_each_stage(self):
+        with patch.object(experiment, "run", return_value=Path("stage1")) as stage_one:
+            experiment.main([])
+            self.assertEqual(stage_one.call_args.args[0].replications, 50)
+        with patch.object(experiment, "run_comparison", return_value=Path("stage2")) as stage_two:
+            experiment.main(["--stage-one-metadata", "stage1/metadata.json"])
+            self.assertEqual(stage_two.call_args.args[0].replications, 50)
+            experiment.main(["--stage-one-metadata", "stage1/metadata.json", "--replications", "1"])
+            self.assertEqual(stage_two.call_args.args[0].replications, 1)
 
     def test_invalid_replication_fails_before_writing(self):
         for overrides, message in (({"replications": 0}, "At least one"),):

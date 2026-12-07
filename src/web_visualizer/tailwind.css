@@ -1,0 +1,84 @@
+@import "tailwindcss" source(none);
+@source "./index.html";
+@source "./app.js";
+
+@font-face {
+  font-family: Inter;
+  src: url("/inter.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: Inter, sans-serif;
+}
+
+@layer base {
+  body { font-family: var(--font-sans); }
+  input[type="checkbox"], input[type="radio"] { accent-color: #0f766e; }
+  :focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+}
+
+@layer components {
+  .panel { @apply rounded-xl border border-slate-200 bg-white shadow-sm; }
+  .section-title { @apply text-base font-semibold tracking-tight; }
+  .button {
+    @apply min-h-9 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium
+      hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .button.primary { @apply border-teal-700 bg-teal-700 text-white hover:bg-teal-800; }
+  .field { @apply min-h-9 min-w-0 rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900; }
+  select.field { max-width: 100%; }
+  .form-label { @apply grid min-w-0 gap-1 text-xs font-medium text-slate-700; }
+  .form-label .field { width: 100%; }
+  #config select:disabled { @apply cursor-not-allowed bg-slate-100 text-slate-600; }
+  .metric { @apply min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2; }
+  .metric dt { @apply text-xs font-medium text-slate-700; }
+  .metric [data-metric] {
+    @apply mt-1 block text-[20px] leading-tight font-semibold tracking-tight tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .metric .unit { @apply block text-xs font-medium text-slate-600; }
+  .matching-driver { @apply rounded-lg bg-teal-50 px-3 py-2 text-sm font-semibold text-teal-900; }
+  .matching-queue { @apply mt-2 grid gap-1 text-sm; }
+  .matching-queue li { @apply flex justify-between gap-2 rounded-md bg-amber-50 px-3 py-1.5 text-amber-900; }
+  .separated-orders { @apply grid gap-2 text-sm; }
+  .separated-orders li { @apply rounded-lg border-l-4 border-slate-200 bg-slate-50 px-3 py-2; }
+  .separated-orders li[data-kind="food"] { border-left-color: #b45309; }
+  .separated-orders li[data-kind="grocery"] { border-left-color: #6d28d9; }
+  .separated-orders small { @apply block text-xs text-slate-600; }
+  .verification-events { @apply mt-2 max-h-64 overflow-y-auto text-xs text-slate-700; }
+  .verification-events li { @apply grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 border-b border-slate-200 py-1.5; }
+  .verification-events time { @apply font-medium tabular-nums text-slate-600; }
+  progress { @apply appearance-none overflow-hidden rounded-full bg-slate-200; }
+  progress::-webkit-progress-bar { @apply bg-slate-200; }
+  progress::-webkit-progress-value { @apply rounded-full bg-teal-700; }
+  progress::-moz-progress-bar { @apply rounded-full bg-teal-700; }
+  .map-frame {
+    @apply mx-auto rounded-lg border border-slate-200 bg-white;
+    width: min(100%, 700px);
+  }
+  @media (min-width: 1024px) {
+    .map-frame { width: min(100%, clamp(470px, calc(100svh - 238px), 700px)); }
+  }
+  #map { display: block; width: 100%; aspect-ratio: 1; cursor: crosshair; }
+  [aria-label="Map legend"] li { display: inline-flex; align-items: center; gap: 5px; }
+  .marker { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+  .marker.idle { background: #64748b; }
+  .marker.food-travel { background: #1d4ed8; }
+  .marker.food-pickup { background: #0369a1; }
+  .marker.grocery-travel { background: #0f766e; }
+  .marker.grocery-pickup { background: #4d7c0f; }
+  .marker.deliver { background: #6d28d9; }
+  .marker.restaurant { background: #b45309; border-radius: 0; }
+  .marker.store {
+    background: #047857; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  .marker.customer { background: #be185d; border-radius: 0; transform: rotate(45deg) scale(.82); }
+  .route-key { display: inline-block; width: 15px; border-top: 2px solid #475569; }
+  .route-key.remaining { border-top-style: dashed; }
+  .route-key.trail { border-top-color: #0f766e; }
+  .route-key.food-trail { border-top-color: #b45309; }
+  .route-key.grocery-trail { border-top-color: #6d28d9; }
+}

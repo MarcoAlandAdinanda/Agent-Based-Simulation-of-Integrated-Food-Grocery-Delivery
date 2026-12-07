@@ -1,0 +1,2 @@
+check,min_sum,max_sum,max_abs_deviation_from_one,runs
+food rates sum to one in all policy runs,0.9999999999999998,1.0,2.220446049250313e-16,2700

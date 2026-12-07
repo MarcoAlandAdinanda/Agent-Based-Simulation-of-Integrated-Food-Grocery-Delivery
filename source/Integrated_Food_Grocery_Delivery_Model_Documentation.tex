@@ -1,5 +1,5 @@
 % Compile from the project root; see source/BUILD_DOCUMENTATION.md.
-% Current-code edition, 15 November 2026.
+% Current-code edition, 19 November 2026.
 \documentclass[10pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
@@ -8,7 +8,7 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,shapes.geometric,positioning,calc}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Integrated 3x3 factorial and independent delivery comparison, 15 November 2026}}
+\hypersetup{pdftitle={Integrated Food-Grocery Delivery ABM Documentation},pdfauthor={},pdfsubject={Integrated 3x3 factorial and independent three-level comparison, 19 November 2026}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{5pt}
 \setlength{\tabcolsep}{5pt}
@@ -32,9 +32,9 @@
 \begin{center}
 {\Large\bfseries Integrated Food--Grocery Delivery ABM Documentation}\\[4pt]
 Simulation procedure, model specification baseline, agent flowcharts, and interaction matrix\\[3pt]
-{\small Current-code edition: 15 November 2026}\par
+{\small Current-code edition: 19 November 2026}\par
 \end{center}
-Stage 1 tests nine integrated delivery configurations in a full factorial over Store selection and pickup order. Stage 2 compares the selected integrated configuration with separated delivery using independent replications on new seeds. Measured outcomes cover Customer service, Driver performance, Merchant and Platform revenue, and fleet emissions. Earlier experiment designs and review findings are retained as historical evidence.
+Stage 1 tests nine integrated delivery configurations in a full factorial over Store selection and pickup order. Stage 2 compares Integrated\_3, Integrated\_5 and unrestricted Separated delivery using 50 independent replications per level and distinct seeds 501--650. Measured outcomes cover Customer service, Driver performance, Merchant and Platform revenue, and fleet emissions. Earlier experiment designs and review findings are retained as historical evidence.
 
 Section~\ref{sec:experiments} specifies both experiment stages.
 
@@ -43,9 +43,9 @@ Section~\ref{sec:experiments} specifies both experiment stages.
 \toprule Notation & Meaning & Current value / setting\\\midrule\endfirsthead
 \toprule Notation & Meaning & Current value / setting\\\midrule\endhead
 $s$ & Configuration for one model invocation. & Delivery mode (default integrated), seed $z$, demand CSV, daily count $Q$ and fleet size $M$.\\
-$\mathcal S$ & Collection of experimental configurations. & Nine integrated cells in stage 1; two delivery modes in stage 2.\\
-$R_{\rm rep}$ & Independent day replications per condition. & Controller default 30.\\
-$Z$ & Experimental seed schedule. & Consecutive integers starting at 1; stage 2 continues after stage 1.\\
+$\mathcal S$ & Collection of experimental configurations. & Nine integrated cells in stage 1; three service configurations in stage 2.\\
+$R_{\rm rep}$ & Independent day replications per condition. & Defaults: stage 1 uses 30; stage 2 uses 50.\\
+$Z$ & Experimental seed schedule. & Stage 1 starts at 1; stage 2 starts at 501 with no seed reuse.\\
 $z$ & Seed active in the model. & Default 42; nonnegative integer.\\
 $T,t$ & Horizon and domain tick. & $T=1440$; $t=0,\ldots,1439$; 1 tick = 1 minute.\\
 $\tau$ & Unassigned-order timeout. & 8 ticks, evaluated before matching.\\
@@ -684,19 +684,31 @@ Driver and selecting the Store on ties.
 
 The nine cells use integer scenario IDs 1--9. With $r$ replications per cell,
 the controller performs $9r$ runs. The integer \code{seed_id} is also the actual
-random seed and ranges from 1 through $9r$. The researcher selects one
-configuration after reviewing the twelve outcomes. The factorial model for each
+random seed and ranges from 1 through $9r$. The researcher selected configurations
+3 and 5 after reviewing the twelve outcomes. The factorial model for each
 outcome includes both main effects and their interaction.
 
-\subsection{Stage 2: Independent delivery-mode comparison}
+\subsection{Stage 2: Independent three-level configuration comparison}
 The controller accepts completed stage 1 metadata with the same matching,
-preparation, item value and emission parameters, plus the selected scenario ID.
-Both groups use the selected Store policy. Integrated uses the selected pickup
-policy and one order for both components. Separated creates two orders with one
-Merchant per order and independent matching, billing, and settlement for each
-order. Each run uses a new seed, starting after the largest stage 1 seed and
-continuing across both groups. The comparison uses the two independent samples
-generated in stage 2.
+preparation, item value and emission parameters. One factor,
+\code{service_configuration}, has three levels with 50 replications each:
+\begin{itemize}
+\item Stage 2 ID 1, \code{Integrated_3}: stage 1 scenario 3,
+\code{near_restaurant} and \code{nearest_first}; seeds 501--550.
+\item Stage 2 ID 2, \code{Integrated_5}: stage 1 scenario 5,
+\code{near_customer} and \code{food_first}; seeds 551--600.
+\item Stage 2 ID 3, \code{Separated}: unrestricted uniform Store selection
+(\code{no_restriction}); seeds 601--650.
+\end{itemize}
+Integrated uses one order for both components. Separated creates two orders with
+one Merchant per order and independent matching, billing, and settlement.
+Its engine default \code{pickup_order=grocery_first} has no effect because each
+order has only one pickup. Every run uses a distinct seed and the controller
+rejects overlap with stage 1 seeds before writing output. These are three
+independent samples comparing complete service configurations, including Store
+selection, rather than isolating delivery mode alone. Stage 1 used seeds 1--450
+for 50 replications per cell. Stage 2 defaults to 50 replications per level;
+an explicit override performs $3r$ runs with seeds 501 through $500+3r$.
 
 Both stages fix 300 Customers, 25 Drivers, 15 Restaurants, and 15 Stores per run.
 Food and grocery are ordered in the same tick (\code{immediate}). Order priority
@@ -714,7 +726,7 @@ driver_merchant_wait_duration,driver_profit,restaurant_revenue,
 store_revenue,platform_revenue,driver_completion_rate,
 total_emission_g_co2,total_emission_g_co,total_emission_g_nox,total_emission_g_pm
 \end{verbatim}
-Stage 2 uses \code{delivery_mode} in place of the two stage 1 factor columns,
+Stage 2 uses \code{service_configuration} in place of the two stage 1 factor columns,
 for 15 columns. The IDs and factor columns are nominal and the twelve outcomes
 are scale variables.
 Time is in minutes, financial outcomes are rupiah totals where specified, and
@@ -724,8 +736,9 @@ Customer lead time and completion use one complete
 food--grocery need as the common unit: both separated orders must complete,
 whereas the integrated order must complete. \path{metadata.json} records the
 scenario/seed mapping and fixed parameters, and uses \code{model_parameters}
-to record the matching, preparation, item value and emission settings. It traces the stage 2 selection to
-its stage 1 metadata. Selection and statistical analysis take place outside
+to record the matching, preparation, item value and emission settings. It records
+replications per condition and traces both selected integrated configurations to
+their stage 1 metadata. Selection and statistical analysis take place outside
 the controller.
 
 \section{Historical Paired Experiment Controller}

@@ -3,10 +3,10 @@
 Engine: `src/simulation_engine.py`. Visualizer: `src/simulation_visualizer.py`.
 Kedua script lama tidak diubah dan tidak diimpor oleh engine baru.
 
-Sumber mekanisme satu-satunya adalah
+Mekanisme model mengacu pada
 `source/Integrated_Food_Grocery_Delivery_Model_Documentation.pdf`.
-Pilihan yang masih terbuka dalam PDF diisi dengan keputusan pengguna pada rancangan
-yang disetujui; seluruh pilihan tersebut juga tersimpan dalam metadata setiap run.
+Nilai default parameter mengacu pada Bab 3 `Draft Skripsi Marco.pdf`.
+Permintaan harian untuk konfigurasi saat ini ditetapkan pada 300 Customer.
 
 ## Menjalankan
 
@@ -25,6 +25,65 @@ dua order yang dicocokkan dan diantar secara independen. Engine dan visualizer
 memakai pilihan mode yang sama. Mode dipilih sekali per run untuk menghindari
 variasi akibat pengacakan integrasi antarpelanggan.
 
+## Visualizer web lokal
+
+Jalankan dari direktori proyek dengan environment Python yang sama:
+
+```powershell
+python -B src/simulation_web_visualizer.py --delivery-mode integrated
+```
+
+Browser membuka `http://127.0.0.1:8765` dengan skenario Integrated_5. Gunakan
+`--delivery-mode separated` untuk langsung membuka Separated. Untuk Integrated,
+pilih level **Store selection** dan **Pickup order** di panel konfigurasi,
+lalu klik **Apply and start a new run**. Kombinasi kedua faktor mengikuti
+sembilan skenario Tahap 1. Seed dan jumlah agen bisa disesuaikan untuk satu run
+visualisasi. **Step** maju satu tick saat dijeda. **Reset**
+mengulang konfigurasi dan seed aktif. Klik kurir pada peta untuk memeriksa
+tujuan dan sisa rutenya. Hentikan server dengan Ctrl+C.
+
+### Mode Verification
+
+Pilih **Verification** pada **Map mode** di samping judul **Simulation map**.
+Pilih salah satu dari sembilan kelompok pengujian dan variannya jika tersedia.
+Kelompok **Store Selection** dan **Pickup Order** menggabungkan opsi kebijakan.
+**Preparation & Handover** memeriksa kesiapan dan serah terima. Transisi status
+ikut diperiksa pada **Integrated Delivery** dan **Order Cancellation**. Gunakan
+**Step** atau **Play**. Pada kasus pemilihan toko dan urutan pickup, amati
+jejak posisi aktual dari merchant hingga Driver tiba di Customer. Panel
+**Performance indicators** menampilkan enam KPI dengan format yang sama seperti
+mode Simulation. **Event timeline** mencatat kejadian simulasi per tick.
+**Reset case** mengulang input dan seed yang sama. **Jump to checkpoint**
+menjalankan tick sebelumnya pada kasus terminasi sehingga pengamatan dapat
+dimulai menjelang penutupan kedatangan.
+
+Pada **Order Matching**, tiga pesanan masuk saat Driver sedang mengantar
+pesanan pertama. **Matching activity** menampilkan aktivitas Driver dan
+pesanan yang menunggu. Penanda order pada peta menunjukkan posisi Customer.
+
+Pada **Separated Delivery**, kedua Driver mengklaim pesanan pada tick yang
+sama, lalu bergerak ke merchant masing-masing. **Parallel deliveries**
+menampilkan aktivitas kedua Driver dan tick mulai pengantaran. Peta memakai
+warna jejak yang berbeda untuk food dan grocery.
+
+Mode ini menggunakan engine dengan posisi, jadwal, dan input eksogen uji yang
+terkontrol. Hasil **Pass** berlaku untuk kasus dan varian yang dijalankan. Run
+**Simulation** berjalan terpisah dan dapat dilanjutkan dari tick terakhir.
+
+Visualizer web memakai Canvas dan aset Tailwind CSS serta Inter lokal, jadi
+browser dapat digunakan tanpa internet. Run tersimpan di memori selama proses
+berjalan. Untuk keluaran eksperimen, jalankan skrip eksperimen seperti biasa.
+
+Jika mengubah HTML atau gaya, bangun ulang CSS dari root proyek:
+
+```powershell
+$build = Join-Path $PWD 'tmp/web-visualizer-build'
+$assets = Join-Path $PWD 'src/web_visualizer'
+npm.cmd install --prefix $build tailwindcss@4.1.18 @tailwindcss/cli@4.1.18
+Copy-Item "$assets/index.html","$assets/tailwind.css","$assets/app.js" -Destination $build
+& "$build/node_modules/.bin/tailwindcss.cmd" -i "$build/tailwind.css" -o "$assets/app.css" --minify
+```
+
 ## Mengubah parameter terpusat
 
 Ubah nilai di `src/simulation_parameters.py` sebelum menjalankan simulasi.
@@ -39,7 +98,7 @@ mengubah file. Metadata run menyimpan nilai parameter dan hash file parameter.
 |---|---|
 | Batas pencocokan kurir | 8 menit, pembulatan dari rerata 7,5 menit pada [studi acuan matching](https://doi.org/10.1016/j.trb.2024.103082) |
 | Durasi persiapan food | Normal terpotong pada 5–120 menit, dengan `mu=17` dan `sigma=10` pada distribusi normal asal. [Studi acuan food](https://doi.org/10.3390/urbansci8010017) |
-| Durasi persiapan grocery | Lognormal dengan `mu=2.3029` dan `sigma=0.6806` pada skala log natural menit. Parameter diperoleh dengan metode momen dari statistik waktu pemenuhan per pesanan pada Tabel 6. [Studi acuan grocery](https://doi.org/10.3390/su16104270) |
+| Durasi persiapan grocery | Normal terpotong pada 5–120 menit, dengan `mu=12.61` dan `sigma=9.68` pada distribusi normal asal. [Studi acuan grocery](https://doi.org/10.3390/su16104270) |
 | Nilai produk | Rp50.000 per komponen food atau grocery untuk mengendalikan variasi harga |
 
 Durasi diambil secara independen per komponen dan dibulatkan ke atas ke menit
@@ -59,12 +118,12 @@ Setiap run memakai `seed_id` yang identik dengan seed aktual, berurutan dari 1
 sampai 9R. Jalankan Tahap 1 dengan perintah berikut.
 
 ```powershell
-python -B src/simulation_experiments.py --replications 30 --output-dir output/experiments/stage1
+python -B src/simulation_experiments.py --output-dir output/experiments/stage1
 ```
 
-Dengan R replikasi terdapat 9R run. Sebanyak 30 replikasi menghasilkan 270 run. Jumlah
-Customer, Driver, Restaurant, dan Store ditahan pada nilai referensi 300, 25, 15,
-dan 15. Order grocery dibuat bersamaan dengan food (`immediate`), prioritas order
+Dengan R replikasi terdapat 9R run. Sebanyak 50 replikasi menghasilkan 450 run. Jumlah
+Customer, Driver, Restaurant, dan Store ditahan pada nilai referensi 300, 30, 50,
+dan 50. Order grocery dibuat bersamaan dengan food (`immediate`), prioritas order
 `nearest`, dan pengali persiapan 1,0.
 
 The terminal shows a `tqdm` progress bar: completed
@@ -73,28 +132,51 @@ replication, seed and scenario. It advances after each completed simulation run.
 Progress goes to stderr and the output path is printed on completion. Install dependencies with
 `python -m pip install -r requirements-simulation.txt` if needed.
 
-Tahap 1 menulis `experiment_results.csv` dengan 16 kolom dan `metadata.json`.
-CSV memiliki satu baris per run dengan dua ID, dua faktor dan 12 KPI.
+Tahap 1 menulis `experiment_results.csv` dengan 13 kolom dan `metadata.json`.
+CSV memiliki satu baris per run dengan dua ID, dua faktor dan sembilan KPI.
 Gunakan direktori output baru untuk tiap eksekusi. Jika tanpa `--output-dir`,
 controller membuat direktori bertanggal di `output/experiments`.
 
-### Tahap 2 — Perbandingan independen
+### Tahap 2 — Satu faktor, dua konfigurasi independen
 
-Setelah memilih konfigurasi dari hasil Tahap 1, berikan `metadata.json` dan
-`scenario_id` pilihan. Gunakan hasil Tahap 1 dari parameter model yang berlaku.
-Contoh perintah berikut memakai ID 6 sebagai ilustrasi.
+Tahap 2 membandingkan `Integrated_5` dari Tahap 1 dengan `Separated`.
+Kolom `scenario_id` memberi nomor urut perlakuan pada Tahap 2.
+
+| ID Tahap 2 | Level | ID asal Tahap 1 | Pemilihan toko | Urutan pickup | Seed (50 replikasi) |
+|---|---|---|---|---|---|
+| 1 | `Integrated_5` | 5 | `near_customer` | `food_first` | 501–550 |
+| 2 | `Separated` | — | `no_restriction` (acak seragam) | Satu pickup per order | 551–600 |
+
+Gunakan metadata Tahap 1 yang dihasilkan dengan parameter terbaru.
 
 ```powershell
-python -B src/simulation_experiments.py --stage-one-metadata output/experiments/stage1/metadata.json --scenario-id 6 --replications 30 --output-dir output/experiments/stage2
+python -B src/simulation_experiments.py --stage-one-metadata output/experiments/stage1/metadata.json --output-dir output/experiments/stage2_integrated5_vs_separated
 ```
 
-Kedua kelompok memakai aturan Store pilihan dan membuat food dan grocery pada
-tick yang sama. Integrated memakai urutan pickup pilihan. Separated membuat dua
-order dengan satu pickup per order. Seed baru dimulai setelah seed terbesar
-Tahap 1, berurutan untuk semua run di kedua kelompok. Tahap 2 menulis CSV dengan
-15 kolom yang terdiri dari dua ID, `delivery_mode`, dan 12 KPI. Metadata
-mencatat konfigurasi pilihan. Analisis dua sampel
-independen dilakukan di luar controller menggunakan hasil Tahap 2.
+Default kedua tahap adalah 50 replikasi per perlakuan (100 run untuk Tahap 2).
+Konfigurasi integrated 5
+dipilih otomatis dan diverifikasi terhadap metadata Tahap 1. Parameter tetap
+dan lokasi CSV permintaan mengikuti metadata tersebut; parameter model harus
+sesuai dengan implementasi saat ini.
+
+Semua kelompok membentuk food dan grocery pada tick yang sama. Konfigurasi
+integrated membuat satu order gabungan dan mengikuti urutan pickup masing-masing.
+Separated membuat dua order per Customer dengan satu pickup per order.
+
+Setiap run menggunakan seed berbeda, dimulai dari 501 dan berlanjut antarkelompok.
+Controller menolak seed yang beririsan dengan daftar seed Tahap 1 sebelum membuat
+direktori output. Untuk uji singkat, `--replications 1` menghasilkan dua run
+dengan seed 501–502.
+
+Dengan default 50 replikasi, Tahap 2 menulis `experiment_results.csv` dengan
+100 baris data dan 12 kolom. Kolomnya mencakup
+`scenario_id`, `seed_id`, `service_configuration`, lalu sembilan KPI dengan nama,
+definisi, satuan dan agregasi yang sama seperti Tahap 1. `metadata.json` mencatat
+konfigurasi lengkap, pemetaan ke skenario asal Tahap 1, jumlah replikasi,
+parameter, serta daftar seed aktual. Gunakan direktori output baru setiap kali.
+
+Analisis dua kelompok independen dilakukan di luar controller dan membandingkan
+konfigurasi layanan, termasuk pemilihan toko dan urutan pickup.
 
 See [the KPI catalog](note/experiment_kpi_groups.md) for output definitions.
 The engine's optional added-time eligibility measure is the integrated Manhattan
@@ -125,8 +207,8 @@ Kolom yang digunakan adalah `hour` dan `avg_demand`; bobot dirata-ratakan per ja
 melintasi seluruh baris hari, kemudian dinormalisasi. CSV default berisi tujuh hari.
 
 The engine and visualizer accept `--daily-customers` (default 300),
-`--num-drivers` (default 25), `--num-restaurants` (default 15), and
-`--num-stores` (default 15), all positive integers. Grid size 50x50,
+`--num-drivers` (default 30), `--num-restaurants` (default 50), and
+`--num-stores` (default 50), all positive integers. Grid size 50x50,
 8-minute assignment timeout and 1440-tick customer arrival window remain fixed.
 Use the experiment controller for batch runs.
 
@@ -143,12 +225,10 @@ Skor ini menentukan arah saja, bukan kilometer yang diakumulasikan.
 Jarak tarif adalah 0,5 kali jumlah Manhattan Restaurant–Customer dan, untuk
 integrated, Manhattan Store–Restaurant. Pickup pertama dari posisi driver tidak
 ditagihkan. Quote dibuat saat order lahir, dengan ongkir
-`max(9000, 2250 * billable_distance_km)` tanpa pembulatan kilometer. Nilai
-Rp9.000 dan Rp2.250/km adalah titik tengah rentang Zona I KP 667/2022 yang
-dipakai sebagai proxy generik jasa sepeda motor berbasis aplikasi, bukan tarif
-resmi GrabFood atau platform tertentu. Seluruh ongkir menjadi revenue bruto
-Driver karena data publik payout delivery spesifik platform tidak tersedia;
-biaya seluruh gerak aktual tetap mengurangi profit Driver.
+`max(11200, 2800 * billable_distance_km)` tanpa pembulatan kilometer. Model
+memakai batas atas Zona II KP 667/2022 sebagai acuan tarif generik. Driver
+menerima 92% ongkir dan Platform menerima 8%. Biaya seluruh gerak aktual
+mengurangi profit Driver.
 Sebaliknya, jarak aktual mencakup seluruh perpindahan yang sudah terjadi,
 termasuk pickup pertama dan perjalanan order yang belum selesai.
 
@@ -206,8 +286,8 @@ dengan akhiran `_reset_1`, `_reset_2`, dan seterusnya.
 
 Kedatangan Customer dijadwalkan pada tick 0 sampai 1439. Record KPI mencakup
 tick tambahan sampai seluruh order pelanggan hari itu selesai atau batal.
-Standalone lama menghasilkan 300 order; eksperimen separated menghasilkan dua
-order per Customer, sedangkan integrated menghasilkan satu. Customer dikeluarkan
+Mode separated pada standalone menghasilkan dua order per Customer dan mode
+integrated menghasilkan satu. Customer dikeluarkan
 dari grid setelah seluruh order yang diharapkan mencapai `COMPLETED` atau
 `CANCELLED`, tetapi riwayat order dan komponen tetap tersimpan. Merchant permanen
 tidak dihapus setelah pickup.
@@ -244,13 +324,11 @@ sekali saat COMPLETED; `customer_payment` adalah quote, bukan bukti settlement.
 
 Perhitungan uang menggunakan Decimal tanpa pembulatan antara. Uang dalam JSON
 disimpan sebagai string desimal agar presisi terjaga; CSV menyimpan teks desimal
-langsung. Keempat total emisi dalam gram tersedia pada `summary.json`,
-`kpi_ticks.csv`, dan `experiment_results.csv` dengan nama `total_emission_g_co2`,
-`total_emission_g_co`, `total_emission_g_nox`, dan `total_emission_g_pm`.
-`orders.csv` dan `drivers.csv` melaporkan emisi masing-masing dalam kolom
-`emission_g_co2`, `emission_g_co`, `emission_g_nox`, dan `emission_g_pm`.
-`emission_units` adalah kolom kompatibilitas untuk gram CO₂. Intensitas emisi
-per unit layanan juga berbasis CO₂. Dashboard hanya membulatkan tampilan.
+langsung. Total emisi dihitung dengan faktor 83,06 g CO₂e/km dan tersedia sebagai
+`total_emission_g_co2e` di `summary.json`, `kpi_ticks.csv`, dan
+`experiment_results.csv`. `orders.csv` dan `drivers.csv` memakai
+`emission_g_co2e`. Kolom `emission_units` dan intensitas per unit layanan juga
+menggunakan gram CO₂e. Dashboard membulatkan angka untuk tampilan.
 
 ### KPI pembatalan saat persiapan
 

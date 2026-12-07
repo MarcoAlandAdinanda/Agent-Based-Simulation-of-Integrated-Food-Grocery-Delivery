@@ -37,7 +37,7 @@ if __package__:
         NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TICKS_PER_HOUR, TIMEOUT,
         GROCERY_DELAY_TICKS,
         DEFAULT_SEED, DEFAULT_DELIVERY_MODE, KM_PER_STEP, COST_PER_STEP, EMISSION_FACTORS_G_PER_KM,
-        FOOD_PREPARATION, FOOD_PREPARATION_BOUNDS, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
+        FOOD_PREPARATION, PREPARATION_BOUNDS, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
         TAX_RATE, DRIVER_PLATFORM_SHARE, DRIVER_DELIVERY_FEE_SHARE,
         MERCHANT_COMMISSION_RATE, MERCHANT_COMMISSION_MULTIPLIER,
@@ -50,7 +50,7 @@ else:
         NUM_RESTAURANTS, NUM_STORES, DAILY_CUSTOMERS, HORIZON, TICKS_PER_HOUR, TIMEOUT,
         GROCERY_DELAY_TICKS,
         DEFAULT_SEED, DEFAULT_DELIVERY_MODE, KM_PER_STEP, COST_PER_STEP, EMISSION_FACTORS_G_PER_KM,
-        FOOD_PREPARATION, FOOD_PREPARATION_BOUNDS, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
+        FOOD_PREPARATION, PREPARATION_BOUNDS, FOOD_ITEM_VALUE, GROCERY_PREPARATION,
         GROCERY_ITEM_VALUE, DELIVERY_MINIMUM_FEE, DELIVERY_FEE_PER_KM,
         TAX_RATE, DRIVER_PLATFORM_SHARE, DRIVER_DELIVERY_FEE_SHARE,
         MERCHANT_COMMISSION_RATE, MERCHANT_COMMISSION_MULTIPLIER,
@@ -75,7 +75,7 @@ def _emissions(distance_km: Decimal, *, total: bool = False) -> dict[str, Decima
             for pollutant, factor in EMISSION_FACTORS_G_PER_KM.items()}
 
 
-def _legacy_co2_value(grams: Decimal) -> int | float:
+def _emission_units(grams: Decimal) -> int | float:
     return int(grams) if grams == grams.to_integral_value() else float(grams)
 
 
@@ -223,16 +223,12 @@ class ExperimentScenario:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _draw_food_preparation(rng: np.random.Generator) -> int:
-    lower, upper = FOOD_PREPARATION_BOUNDS
+def _draw_preparation(rng: np.random.Generator, normal_parameters: tuple[float, float]) -> int:
+    lower, upper = PREPARATION_BOUNDS
     while True:
-        duration = rng.normal(*FOOD_PREPARATION)
+        duration = rng.normal(*normal_parameters)
         if lower <= duration <= upper:
             return math.ceil(duration)
-
-
-def _draw_grocery_preparation(rng: np.random.Generator) -> int:
-    return math.ceil(rng.lognormal(*GROCERY_PREPARATION))
 
 
 def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND_CSV,
@@ -269,9 +265,9 @@ def build_experiment_scenario(seed: int, demand_csv: str | Path = DEFAULT_DEMAND
                 integration_uniform=float(order_rng.random()),
                 restaurant_uniform=float(order_rng.random()),
                 store_uniform=float(order_rng.random()),
-                food_preparation=_draw_food_preparation(order_rng),
+                food_preparation=_draw_preparation(order_rng, FOOD_PREPARATION),
                 food_item_value=FOOD_ITEM_VALUE,
-                grocery_preparation=_draw_grocery_preparation(order_rng),
+                grocery_preparation=_draw_preparation(order_rng, GROCERY_PREPARATION),
                 grocery_item_value=GROCERY_ITEM_VALUE,
             ))
     return ExperimentScenario(
@@ -816,9 +812,9 @@ class IntegratedDeliveryModel(mesa.Model):
             restaurant = self.restaurants[int(self.rng.integers(len(self.restaurants)))]
             store = self._select_store(int(self.rng.integers(len(self.stores))),
                                        restaurant.pos, customer.pos)
-            food_preparation = _draw_food_preparation(self.rng)
+            food_preparation = _draw_preparation(self.rng, FOOD_PREPARATION)
             food_item_value = FOOD_ITEM_VALUE
-            grocery_preparation = _draw_grocery_preparation(self.rng)
+            grocery_preparation = _draw_preparation(self.rng, GROCERY_PREPARATION)
             grocery_item_value = GROCERY_ITEM_VALUE
         else:
             restaurant_index = min(
@@ -1018,7 +1014,7 @@ class IntegratedDeliveryModel(mesa.Model):
         busy_driver_hours = sum(d.busy_ticks for d in self.drivers) / TICKS_PER_HOUR
         travel_distance_km = moves * KM_PER_STEP
         total_emissions = _emissions(travel_distance_km, total=True)
-        co2_grams = _legacy_co2_value(total_emissions["total_emission_g_co2"])
+        co2e_grams = _emission_units(total_emissions["total_emission_g_co2e"])
         driver_revenue_total = sum((d.revenue for d in self.drivers), ZERO)
         restaurant_revenue = sum((m.revenue for m in self.restaurants), ZERO)
         store_revenue = sum((m.revenue for m in self.stores), ZERO)
@@ -1042,12 +1038,12 @@ class IntegratedDeliveryModel(mesa.Model):
                                                     if busy_driver_hours else None),
             "service_units_per_km": (completed_service_units / float(travel_distance_km)
                                      if travel_distance_km else None),
-            "emission_intensity_per_service_unit": (co2_grams / completed_service_units
+            "emission_intensity_per_service_unit": (co2e_grams / completed_service_units
                                                      if completed_service_units else None),
             "movement_count": moves,
             "travel_distance_km": travel_distance_km,
             "driver_operating_cost": moves * COST_PER_STEP,
-            "emission_units": co2_grams,
+            "emission_units": co2e_grams,
             **total_emissions,
             "driver_revenue": driver_revenue_total,
             "restaurant_revenue": restaurant_revenue,
@@ -1146,7 +1142,7 @@ class IntegratedDeliveryModel(mesa.Model):
             "movement_count": order.movement_count,
             "travel_distance_km": travel_distance_km,
             "driver_operating_cost": order.movement_count * COST_PER_STEP,
-            "emission_units": _legacy_co2_value(emissions["emission_g_co2"]),
+            "emission_units": _emission_units(emissions["emission_g_co2e"]),
             **emissions,
             "merchant_revenue": sum((c.settled_revenue for c in order.components), ZERO),
             "driver_profit": order.driver_revenue - order.movement_count * COST_PER_STEP,
@@ -1167,7 +1163,7 @@ class IntegratedDeliveryModel(mesa.Model):
             "movement_count": driver.movement_count,
             "travel_distance_km": travel_distance_km,
             "operating_cost": driver.movement_count * COST_PER_STEP,
-            "emission_units": _legacy_co2_value(emissions["emission_g_co2"]),
+            "emission_units": _emission_units(emissions["emission_g_co2e"]),
             **emissions,
             "busy_ticks": driver.busy_ticks,
             "utilization": driver.busy_ticks / self.tick_counter if self.tick_counter else None,
@@ -1313,7 +1309,7 @@ class IntegratedDeliveryModel(mesa.Model):
             except PackageNotFoundError:
                 packages[name] = None
         return {
-            "schema_version": 12 if self.experiment_scenario is not None else 11,
+            "schema_version": 14 if self.experiment_scenario is not None else 13,
             "exported_at_utc": datetime.now(timezone.utc).isoformat(),
             "python_version": platform.python_version(), "libraries": packages,
             "config": {"p_integration": self.config.p_integration, "seed": self.config.seed,
@@ -1338,7 +1334,7 @@ class IntegratedDeliveryModel(mesa.Model):
                          "stores": self.config.num_stores, "daily_customers": self.config.daily_customers,
                          "horizon_ticks": HORIZON, "timeout_ticks": TIMEOUT,
                          "km_per_step": KM_PER_STEP, "cost_per_step": COST_PER_STEP,
-                         "emission_units_per_step": _legacy_co2_value(KM_PER_STEP * EMISSION_FACTORS_G_PER_KM["co2"]),
+                         "emission_units_per_step": _emission_units(KM_PER_STEP * EMISSION_FACTORS_G_PER_KM["co2e"]),
                          "emission_factors_g_per_km": EMISSION_FACTORS_G_PER_KM.copy()},
             "parameter_file": {"path": str(Path(__file__).with_name("simulation_parameters.py")),
                                "sha256": hashlib.sha256(
@@ -1401,7 +1397,7 @@ class IntegratedDeliveryModel(mesa.Model):
                 "service_units_per_driver_hour": "completed_service_units / (drivers * elapsed_ticks / 60)",
                 "service_units_per_busy_driver_hour": "completed_service_units / (driver_busy_ticks / 60)",
                 "service_units_per_km": "completed_service_units / travel_distance_km",
-                "emission_intensity_per_service_unit": "total_emission_g_co2 / completed_service_units",
+                "emission_intensity_per_service_unit": "total_emission_g_co2e / completed_service_units",
                 "food_service_protection": "food-prefixed diagnostics cover only orders containing a food component",
                 "integrated_customer_experience": "completion, cancellation, unfinished, and mean completion and component pickup waits restricted to integrated orders; null when no integrated orders exist",
                 "experiment_customer_lead_time": "mean from food request to completion of every expected order for completed customer requests",
@@ -1412,8 +1408,8 @@ class IntegratedDeliveryModel(mesa.Model):
                 "missing_values": "CSV blank / JSON null; no zero substitution for unobserved metrics",
                 "money_encoding": "exact Decimal values; CSV decimal text / JSON strings, unrounded",
                 "customer_payment": "quoted payment; settled_customer_payment includes only COMPLETED orders",
-                "emission_units": "compatibility field for grams of CO2",
-                "emissions": "actual travel distance in km times each pollutant factor; grams per pollutant",
+                "emission_units": "numeric alias for grams of CO2 equivalent",
+                "emissions": "actual travel distance in km times the CO2e factor; grams of CO2 equivalent",
             },
             "hourly_weights": self.hourly_weights.tolist(),
             "hourly_demand": list(self.hourly_demand),
@@ -1529,9 +1525,8 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Finished {result['elapsed_ticks']} ticks; generated {result['generated_orders']} orders.")
     print(f"Completed: {result['completed_orders']} | Cancelled: {result['cancelled_orders']} | "
           f"Still active: {result['active_orders']}")
-    emissions = " | ".join(f"{species.upper()}: {result[f'total_emission_g_{species}']:f} g"
-                           for species in EMISSION_FACTORS_G_PER_KM)
-    print(f"Travel: {result['travel_distance_km']} km | Emissions: {emissions}")
+    print(f"Travel: {result['travel_distance_km']} km | "
+          f"Emissions: {result['total_emission_g_co2e']:f} g CO2e")
     print(f"Driver revenue: Rp{result['driver_revenue']:,.2f} | Profit: Rp{result['driver_profit']:,.2f}")
     print(FINANCIAL_NOTE)
     print(f"Results: {destination}")

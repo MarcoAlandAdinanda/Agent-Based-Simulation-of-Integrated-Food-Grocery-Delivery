@@ -1,0 +1,1135 @@
+{
+  "design": "stage 2: independent one-factor four-level service configuration",
+  "result_columns": [
+    "scenario_id",
+    "seed_id",
+    "service_configuration",
+    "customer_lead_time",
+    "driver_idle_time",
+    "driver_merchant_wait_duration",
+    "driver_profit",
+    "restaurant_revenue",
+    "store_revenue",
+    "platform_revenue",
+    "driver_completion_rate",
+    "total_emission_g_co2e"
+  ],
+  "factor_levels": {
+    "service_configuration": [
+      "Integrated_1",
+      "Integrated_3",
+      "Integrated_5",
+      "Separated"
+    ]
+  },
+  "conditions": [
+    {
+      "scenario_id": 1,
+      "service_configuration": "Integrated_1",
+      "stage_one_scenario_id": 1,
+      "delivery_mode": "integrated",
+      "store_selection": "near_restaurant",
+      "pickup_order": "grocery_first"
+    },
+    {
+      "scenario_id": 2,
+      "service_configuration": "Integrated_3",
+      "stage_one_scenario_id": 3,
+      "delivery_mode": "integrated",
+      "store_selection": "near_restaurant",
+      "pickup_order": "nearest_first"
+    },
+    {
+      "scenario_id": 3,
+      "service_configuration": "Integrated_5",
+      "stage_one_scenario_id": 5,
+      "delivery_mode": "integrated",
+      "store_selection": "near_customer",
+      "pickup_order": "food_first"
+    },
+    {
+      "scenario_id": 4,
+      "service_configuration": "Separated",
+      "stage_one_scenario_id": null,
+      "delivery_mode": "separated",
+      "store_selection": "no_restriction",
+      "pickup_order": "grocery_first"
+    }
+  ],
+  "dependent_variables": [
+    "customer_lead_time",
+    "driver_idle_time",
+    "driver_merchant_wait_duration",
+    "driver_profit",
+    "restaurant_revenue",
+    "store_revenue",
+    "platform_revenue",
+    "driver_completion_rate",
+    "total_emission_g_co2e"
+  ],
+  "fixed_parameters": {
+    "daily_customers": 300,
+    "num_drivers": 30,
+    "num_restaurants": 50,
+    "num_stores": 50,
+    "order_priority": "nearest",
+    "max_extra_service_ticks": null,
+    "grocery_order_timing": "immediate",
+    "food_preparation_multiplier": 1.0,
+    "grocery_preparation_multiplier": 1.0
+  },
+  "model_parameters": {
+    "matching_timeout_minutes": 8,
+    "delivery_minimum_fee": "11200",
+    "delivery_fee_per_km": "2800",
+    "food_preparation": {
+      "distribution": "truncated_normal",
+      "mu_minutes": 17.0,
+      "sigma_minutes": 10.0,
+      "lower_minutes": 5,
+      "upper_minutes": 120,
+      "source": "https://doi.org/10.3390/urbansci8010017"
+    },
+    "grocery_preparation": {
+      "distribution": "truncated_normal",
+      "mu_minutes": 12.61,
+      "sigma_minutes": 9.68,
+      "lower_minutes": 5,
+      "upper_minutes": 120,
+      "source": "https://doi.org/10.3390/su16104270"
+    },
+    "rounding": "ceil to whole-minute ticks",
+    "food_item_value_rp": 50000,
+    "grocery_item_value_rp": 50000,
+    "emission_factors_g_per_km": {
+      "co2e": "83.06"
+    }
+  },
+  "demand_csv": "D:\\UGM\\Skripsi\\Agent-Based-Simulation-of-Integrated-Food-Grocery-Delivery\\dataset\\food_hourly_demand_profile.csv",
+  "seed_start": 501,
+  "replications_per_condition": 50,
+  "seed_id_equals_random_seed": true,
+  "unique_seed_per_run": true,
+  "runs": [
+    {
+      "scenario_id": 1,
+      "seed_id": 501,
+      "seed": 501
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 502,
+      "seed": 502
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 503,
+      "seed": 503
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 504,
+      "seed": 504
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 505,
+      "seed": 505
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 506,
+      "seed": 506
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 507,
+      "seed": 507
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 508,
+      "seed": 508
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 509,
+      "seed": 509
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 510,
+      "seed": 510
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 511,
+      "seed": 511
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 512,
+      "seed": 512
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 513,
+      "seed": 513
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 514,
+      "seed": 514
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 515,
+      "seed": 515
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 516,
+      "seed": 516
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 517,
+      "seed": 517
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 518,
+      "seed": 518
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 519,
+      "seed": 519
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 520,
+      "seed": 520
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 521,
+      "seed": 521
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 522,
+      "seed": 522
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 523,
+      "seed": 523
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 524,
+      "seed": 524
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 525,
+      "seed": 525
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 526,
+      "seed": 526
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 527,
+      "seed": 527
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 528,
+      "seed": 528
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 529,
+      "seed": 529
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 530,
+      "seed": 530
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 531,
+      "seed": 531
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 532,
+      "seed": 532
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 533,
+      "seed": 533
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 534,
+      "seed": 534
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 535,
+      "seed": 535
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 536,
+      "seed": 536
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 537,
+      "seed": 537
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 538,
+      "seed": 538
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 539,
+      "seed": 539
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 540,
+      "seed": 540
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 541,
+      "seed": 541
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 542,
+      "seed": 542
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 543,
+      "seed": 543
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 544,
+      "seed": 544
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 545,
+      "seed": 545
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 546,
+      "seed": 546
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 547,
+      "seed": 547
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 548,
+      "seed": 548
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 549,
+      "seed": 549
+    },
+    {
+      "scenario_id": 1,
+      "seed_id": 550,
+      "seed": 550
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 551,
+      "seed": 551
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 552,
+      "seed": 552
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 553,
+      "seed": 553
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 554,
+      "seed": 554
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 555,
+      "seed": 555
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 556,
+      "seed": 556
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 557,
+      "seed": 557
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 558,
+      "seed": 558
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 559,
+      "seed": 559
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 560,
+      "seed": 560
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 561,
+      "seed": 561
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 562,
+      "seed": 562
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 563,
+      "seed": 563
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 564,
+      "seed": 564
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 565,
+      "seed": 565
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 566,
+      "seed": 566
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 567,
+      "seed": 567
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 568,
+      "seed": 568
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 569,
+      "seed": 569
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 570,
+      "seed": 570
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 571,
+      "seed": 571
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 572,
+      "seed": 572
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 573,
+      "seed": 573
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 574,
+      "seed": 574
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 575,
+      "seed": 575
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 576,
+      "seed": 576
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 577,
+      "seed": 577
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 578,
+      "seed": 578
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 579,
+      "seed": 579
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 580,
+      "seed": 580
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 581,
+      "seed": 581
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 582,
+      "seed": 582
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 583,
+      "seed": 583
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 584,
+      "seed": 584
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 585,
+      "seed": 585
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 586,
+      "seed": 586
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 587,
+      "seed": 587
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 588,
+      "seed": 588
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 589,
+      "seed": 589
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 590,
+      "seed": 590
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 591,
+      "seed": 591
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 592,
+      "seed": 592
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 593,
+      "seed": 593
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 594,
+      "seed": 594
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 595,
+      "seed": 595
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 596,
+      "seed": 596
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 597,
+      "seed": 597
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 598,
+      "seed": 598
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 599,
+      "seed": 599
+    },
+    {
+      "scenario_id": 2,
+      "seed_id": 600,
+      "seed": 600
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 601,
+      "seed": 601
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 602,
+      "seed": 602
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 603,
+      "seed": 603
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 604,
+      "seed": 604
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 605,
+      "seed": 605
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 606,
+      "seed": 606
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 607,
+      "seed": 607
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 608,
+      "seed": 608
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 609,
+      "seed": 609
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 610,
+      "seed": 610
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 611,
+      "seed": 611
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 612,
+      "seed": 612
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 613,
+      "seed": 613
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 614,
+      "seed": 614
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 615,
+      "seed": 615
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 616,
+      "seed": 616
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 617,
+      "seed": 617
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 618,
+      "seed": 618
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 619,
+      "seed": 619
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 620,
+      "seed": 620
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 621,
+      "seed": 621
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 622,
+      "seed": 622
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 623,
+      "seed": 623
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 624,
+      "seed": 624
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 625,
+      "seed": 625
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 626,
+      "seed": 626
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 627,
+      "seed": 627
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 628,
+      "seed": 628
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 629,
+      "seed": 629
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 630,
+      "seed": 630
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 631,
+      "seed": 631
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 632,
+      "seed": 632
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 633,
+      "seed": 633
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 634,
+      "seed": 634
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 635,
+      "seed": 635
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 636,
+      "seed": 636
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 637,
+      "seed": 637
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 638,
+      "seed": 638
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 639,
+      "seed": 639
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 640,
+      "seed": 640
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 641,
+      "seed": 641
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 642,
+      "seed": 642
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 643,
+      "seed": 643
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 644,
+      "seed": 644
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 645,
+      "seed": 645
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 646,
+      "seed": 646
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 647,
+      "seed": 647
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 648,
+      "seed": 648
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 649,
+      "seed": 649
+    },
+    {
+      "scenario_id": 3,
+      "seed_id": 650,
+      "seed": 650
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 651,
+      "seed": 651
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 652,
+      "seed": 652
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 653,
+      "seed": 653
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 654,
+      "seed": 654
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 655,
+      "seed": 655
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 656,
+      "seed": 656
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 657,
+      "seed": 657
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 658,
+      "seed": 658
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 659,
+      "seed": 659
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 660,
+      "seed": 660
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 661,
+      "seed": 661
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 662,
+      "seed": 662
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 663,
+      "seed": 663
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 664,
+      "seed": 664
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 665,
+      "seed": 665
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 666,
+      "seed": 666
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 667,
+      "seed": 667
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 668,
+      "seed": 668
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 669,
+      "seed": 669
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 670,
+      "seed": 670
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 671,
+      "seed": 671
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 672,
+      "seed": 672
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 673,
+      "seed": 673
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 674,
+      "seed": 674
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 675,
+      "seed": 675
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 676,
+      "seed": 676
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 677,
+      "seed": 677
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 678,
+      "seed": 678
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 679,
+      "seed": 679
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 680,
+      "seed": 680
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 681,
+      "seed": 681
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 682,
+      "seed": 682
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 683,
+      "seed": 683
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 684,
+      "seed": 684
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 685,
+      "seed": 685
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 686,
+      "seed": 686
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 687,
+      "seed": 687
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 688,
+      "seed": 688
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 689,
+      "seed": 689
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 690,
+      "seed": 690
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 691,
+      "seed": 691
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 692,
+      "seed": 692
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 693,
+      "seed": 693
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 694,
+      "seed": 694
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 695,
+      "seed": 695
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 696,
+      "seed": 696
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 697,
+      "seed": 697
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 698,
+      "seed": 698
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 699,
+      "seed": 699
+    },
+    {
+      "scenario_id": 4,
+      "seed_id": 700,
+      "seed": 700
+    }
+  ],
+  "stage_one_selection": {
+    "stage_one_metadata": "D:\\UGM\\Skripsi\\Agent-Based-Simulation-of-Integrated-Food-Grocery-Delivery\\output\\experiments\\stage1_demand300_50rep\\metadata.json",
+    "conditions": [
+      {
+        "scenario_id": 1,
+        "store_selection": "near_restaurant",
+        "pickup_order": "grocery_first"
+      },
+      {
+        "scenario_id": 3,
+        "store_selection": "near_restaurant",
+        "pickup_order": "nearest_first"
+      },
+      {
+        "scenario_id": 5,
+        "store_selection": "near_customer",
+        "pickup_order": "food_first"
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+metric_a,metric_b,spearman_rho_across_54_policy_means,pearson_r_across_54_policy_means,n_policy_cells,interpretation
+service_units_per_driver_hour,food_completion_rate,0.6010787323129456,0.6792409915875839,54,descriptive association; policy factors are not controlled
+service_units_per_driver_hour,food_cancellation_rate,-0.6162467139474157,-0.6999848202829004,54,descriptive association; policy factors are not controlled
+service_units_per_driver_hour,mean_food_completion_ticks,-0.3761006289308176,-0.40044711098947855,54,descriptive association; policy factors are not controlled
+service_units_per_driver_hour,emission_intensity_per_service_unit,-0.9266628549647418,-0.9471085577096244,54,descriptive association; policy factors are not controlled
+service_units_per_driver_hour,total_emission_units,0.35010482180293495,0.40689659805402617,54,descriptive association; policy factors are not controlled
+platform_revenue_per_order,driver_profit_per_order,0.4150562226033923,0.56278077589057,54,descriptive association; policy factors are not controlled
+food_completion_rate,food_cancellation_rate,-0.9964357206798009,-0.9985877510250709,54,descriptive association; policy factors are not controlled
+food_completion_rate,mean_food_completion_ticks,-0.6071013361372494,-0.7501128160540445,54,descriptive association; policy factors are not controlled
+emission_intensity_per_service_unit,total_emission_units,-0.01932532875929102,-0.11093313209847797,54,descriptive association; policy factors are not controlled

@@ -1,0 +1,67 @@
+{
+  "mode": "doe",
+  "replications": 50,
+  "seed_start": 42,
+  "policy_levels": {
+    "store_selection": [
+      "uniform",
+      "nearest_restaurant",
+      "nearest_customer"
+    ],
+    "max_extra_service_ticks": [
+      10,
+      20,
+      30
+    ],
+    "pickup_order": [
+      "grocery_first",
+      "food_first"
+    ],
+    "order_priority": [
+      "highest_value",
+      "nearest",
+      "oldest"
+    ]
+  },
+  "context_levels": {
+    "p_integration": [
+      0.22,
+      0.44,
+      0.66
+    ],
+    "daily_customers": [
+      150,
+      300,
+      450
+    ],
+    "food_preparation_multiplier": [
+      0.75,
+      1.0,
+      1.25
+    ],
+    "grocery_preparation_multiplier": [
+      0.75,
+      1.0,
+      1.25
+    ]
+  },
+  "reference_context": {
+    "p_integration": 0.44,
+    "daily_customers": 300,
+    "food_preparation_multiplier": 1.0,
+    "grocery_preparation_multiplier": 1.0
+  },
+  "selected_sensitivity_policy": null,
+  "policy_count": 54,
+  "baseline_policy": {
+    "store_selection": "uniform",
+    "max_extra_service_ticks": null,
+    "pickup_order": "grocery_first",
+    "order_priority": "nearest"
+  },
+  "runs": 2750,
+  "pair_rows": 51300,
+  "route_definitions": {
+    "added_time": "integrated Manhattan route steps minus food-only route steps"
+  }
+}

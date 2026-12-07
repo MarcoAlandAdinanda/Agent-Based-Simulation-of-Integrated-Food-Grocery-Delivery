@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Food &amp; Grocery Delivery Simulation</title>
+  <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-900 antialiased">
+  <main class="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 lg:py-5">
+    <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-[22px] font-semibold leading-tight tracking-tight sm:text-2xl">Food &amp; Grocery Delivery Simulation</h1>
+      <span id="run-status" class="rounded-full bg-teal-50 px-3 py-1 text-sm font-medium text-teal-800">Loading…</span>
+    </header>
+
+    <section aria-label="Simulation controls" class="panel mb-4 flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 sm:px-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="play" class="button primary" type="button" disabled>Play</button>
+        <button id="step" class="button" type="button" disabled>Step</button>
+        <button id="reset" class="button" type="button" disabled>Reset</button>
+        <label class="ml-1 flex items-center gap-2 text-sm text-slate-700">
+          Speed
+          <select id="speed" class="field min-w-16 tabular-nums">
+            <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option><option value="2">2×</option>
+            <option value="4">4×</option><option value="8">8×</option><option value="10">10×</option>
+          </select>
+        </label>
+      </div>
+      <div class="flex items-center gap-3 text-sm tabular-nums">
+        <span id="clock" aria-label="Simulation clock" class="font-semibold">00:00</span>
+        <progress id="progress" class="h-1.5 w-16 sm:w-24" value="0" max="1440" aria-label="Simulation horizon progress"></progress>
+        <span id="ticks" class="text-slate-700">—</span>
+      </div>
+    </section>
+
+    <p id="error" role="alert" class="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-900" hidden></p>
+
+    <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
+      <section class="panel min-w-0 p-3.5 sm:p-4" aria-labelledby="map-title">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="map-title" class="section-title">Simulation map</h2>
+          <label class="flex items-center gap-2 text-sm text-slate-700" for="map-mode">
+            Map mode
+            <select id="map-mode" class="field" disabled>
+              <option value="simulation">Simulation</option>
+              <option value="verification">Verification</option>
+            </select>
+          </label>
+        </div>
+        <div class="map-frame">
+          <canvas id="map" tabindex="0"
+                  aria-label="Grid map showing drivers, restaurants, stores, and active customers. Use the arrow keys to select drivers and Escape to clear.">
+            This map requires a browser with Canvas support.
+          </canvas>
+        </div>
+        <div id="driver-detail" class="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-800" hidden>
+          <p id="driver-state" class="font-semibold tabular-nums"></p>
+          <p id="driver-route" class="mt-1 text-slate-600 tabular-nums"></p>
+        </div>
+        <ul class="mt-3 flex flex-wrap justify-center gap-x-3.5 gap-y-1.5 text-xs text-slate-700" aria-label="Map legend">
+          <li><span class="marker idle"></span>Idle</li>
+          <li><span class="marker food-travel"></span>To restaurant</li>
+          <li><span class="marker food-pickup"></span>Food pickup</li>
+          <li><span class="marker grocery-travel"></span>To store</li>
+          <li><span class="marker grocery-pickup"></span>Grocery pickup</li>
+          <li><span class="marker deliver"></span>Delivering</li>
+          <li><span class="marker restaurant"></span>Restaurant</li>
+          <li><span class="marker store"></span>Store</li>
+          <li><span class="marker customer"></span>Customer</li>
+          <li data-planned-route><span class="route-key"></span>Current destination</li>
+          <li data-planned-route><span class="route-key remaining"></span>Remaining route</li>
+          <li id="verification-trail-legend" hidden><span class="route-key trail"></span>Actual path</li>
+          <li data-separated-trail hidden><span class="route-key food-trail"></span>Food path</li>
+          <li data-separated-trail hidden><span class="route-key grocery-trail"></span>Grocery path</li>
+        </ul>
+      </section>
+
+      <aside class="grid min-w-0 gap-4">
+        <section id="verification-panel" class="panel p-4" aria-labelledby="verification-title" hidden>
+          <h2 id="verification-title" class="section-title mb-3">Verification case</h2>
+          <fieldset id="verification-controls" class="grid gap-2">
+            <label class="form-label">Rule
+              <select id="verification-case" class="field"></select>
+            </label>
+            <label id="verification-variant-field" class="form-label" hidden>Variant
+              <select id="verification-variant" class="field"></select>
+            </label>
+            <button id="verification-jump" class="button" type="button" hidden>Jump to checkpoint</button>
+          </fieldset>
+        </section>
+        <section id="matching-activity" class="panel p-4" aria-labelledby="matching-title" hidden>
+          <h2 id="matching-title" class="section-title mb-3">Matching activity</h2>
+          <p id="matching-driver" class="matching-driver"></p>
+          <h3 id="matching-queue-title" class="mt-3 text-sm font-semibold">Waiting orders</h3>
+          <p id="matching-empty" class="mt-2 text-sm text-slate-600">No orders waiting.</p>
+          <ul id="matching-queue" class="matching-queue" aria-labelledby="matching-queue-title"></ul>
+        </section>
+        <section id="separated-activity" class="panel p-4" aria-labelledby="separated-title" hidden>
+          <h2 id="separated-title" class="section-title mb-3">Parallel deliveries</h2>
+          <p id="separated-empty" class="text-sm text-slate-600">Both orders become available on the first tick.</p>
+          <ul id="separated-orders" class="separated-orders" aria-label="Delivery progress"></ul>
+        </section>
+        <section id="metrics-panel" class="panel p-4" aria-labelledby="metrics-title">
+          <h2 id="metrics-title" class="section-title mb-3">Performance indicators</h2>
+          <dl class="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+            <div class="metric"><dt>Customer lead time</dt><dd><span data-metric="customer_lead_time">—</span><span class="unit">min</span></dd></div>
+            <div class="metric"><dt>Driver net revenue</dt><dd><span data-metric="driver_profit">—</span><span class="unit">IDR</span></dd></div>
+            <div class="metric"><dt>Restaurant revenue</dt><dd><span data-metric="restaurant_revenue">—</span><span class="unit">IDR</span></dd></div>
+            <div class="metric"><dt>Store revenue</dt><dd><span data-metric="store_revenue">—</span><span class="unit">IDR</span></dd></div>
+            <div class="metric"><dt>Platform revenue</dt><dd><span data-metric="platform_revenue">—</span><span class="unit">IDR</span></dd></div>
+            <div class="metric"><dt>Total CO₂e emission</dt><dd><span data-metric="total_emission_g_co2e">—</span><span class="unit">g CO₂e</span></dd></div>
+          </dl>
+        </section>
+        <section id="verification-timeline" class="panel p-4" aria-labelledby="verification-timeline-title" hidden>
+          <h2 id="verification-timeline-title" class="section-title">Event timeline</h2>
+          <p id="verification-empty" class="mt-2 text-sm text-slate-600">No events yet.</p>
+          <ol id="verification-events" class="verification-events" aria-label="Event timeline"></ol>
+        </section>
+
+        <section id="config-panel" class="panel p-4" aria-labelledby="config-title">
+          <h2 id="config-title" class="section-title mb-3">Run configuration</h2>
+          <form id="config">
+            <fieldset id="config-fields" class="grid min-w-0 grid-cols-1 gap-x-3 gap-y-2.5 min-[360px]:grid-cols-2" disabled>
+              <fieldset class="col-span-full">
+                <legend class="form-label">Delivery mode</legend>
+                <div class="mt-1 flex flex-wrap gap-3 text-sm">
+                  <label class="flex items-center gap-1.5"><input type="radio" name="delivery_mode" value="integrated" checked> Integrated</label>
+                  <label class="flex items-center gap-1.5"><input type="radio" name="delivery_mode" value="separated"> Separated</label>
+                </div>
+              </fieldset>
+              <label class="form-label">Store selection
+                <select name="store_selection" class="field">
+                  <option value="nearest_restaurant">Nearest to restaurant</option>
+                  <option value="nearest_customer" selected>Nearest to customer</option>
+                  <option value="uniform">No restriction</option>
+                </select>
+              </label>
+              <label class="form-label">Pickup order
+                <select name="pickup_order" class="field">
+                  <option value="grocery_first">Grocery first</option>
+                  <option value="food_first" selected>Food first</option>
+                  <option value="nearest_first">Nearest first</option>
+                  <option value="" hidden disabled>One pickup per order</option>
+                </select>
+              </label>
+              <label class="form-label">Seed<input name="seed" type="number" class="field" min="0" max="9007199254740991" required></label>
+              <label class="form-label">Customers per day<input name="daily_customers" type="number" class="field" min="1" required></label>
+              <label class="form-label">Drivers<input name="num_drivers" type="number" class="field" min="1" required></label>
+              <label class="form-label">Restaurants<input name="num_restaurants" type="number" class="field" min="1" required></label>
+              <label class="form-label">Stores<input name="num_stores" type="number" class="field" min="1" required></label>
+              <button class="button col-span-full w-full" type="submit">Apply and start a new run</button>
+            </fieldset>
+          </form>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

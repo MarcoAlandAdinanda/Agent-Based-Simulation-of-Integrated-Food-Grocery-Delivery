@@ -9,12 +9,21 @@ yang unik dalam desain dua tahap. Analisis dilakukan di luar controller.
 |---|---|
 | Tahap 1 `store_selection` | `near_restaurant`, `near_customer`, `no_restriction` |
 | Tahap 1 `pickup_order` | `grocery_first`, `food_first`, `nearest_first` |
-| Tahap 2 `delivery_mode` | `separated`, `integrated` |
+| Tahap 2 `service_configuration` | `Integrated_5`, `Separated` |
 
 Tahap 1 menggunakan `scenario_id` 1–9 dan `seed_id` 1–9R untuk R replikasi per
-kombinasi. Tahap 2 mempunyai 2R baris untuk R replikasi per mode, dengan
-`scenario_id` 1 untuk separated dan 2 untuk integrated. Seed Tahap 2 dimulai
-setelah seed terakhir Tahap 1. Pada kedua tahap, `seed_id` adalah seed engine.
+kombinasi. Tahap 2 mempunyai 2R baris untuk R replikasi per konfigurasi.
+Default kedua tahap adalah R = 50, sehingga Tahap 2 memiliki 100 run dengan seed 501–600.
+Pada kedua tahap, `seed_id` adalah seed engine. Seed Tahap 2 tidak boleh beririsan
+dengan seed dalam metadata Tahap 1; controller menolak kondisi tersebut.
+
+| `scenario_id` Tahap 2 | `service_configuration` | Skenario asal Tahap 1 | `store_selection` | `pickup_order` | Seed (R = 50) |
+|---|---|---|---|---|---|
+| 1 | `Integrated_5` | 5 | `near_customer` | `food_first` | 501–550 |
+| 2 | `Separated` | — | `no_restriction` (acak seragam) | Satu pickup per order | 551–600 |
+
+Tahap 2 membandingkan `Integrated_5` dengan `Separated`, yang memilih Store
+secara acak seragam.
 
 - `separated`: Customer yang sama membuat satu order food dan satu order
   grocery. Keduanya dicocokkan, dikirim, ditagihkan, dan diselesaikan secara
@@ -32,7 +41,7 @@ setelah seed terakhir Tahap 1. Pada kedua tahap, `seed_id` adalah seed engine.
 
 ## Kolom CSV
 
-Tahap 1 memakai 16 kolom dengan urutan berikut.
+Tahap 1 memakai 13 kolom dengan urutan berikut.
 
 ```text
 scenario_id
@@ -47,17 +56,14 @@ restaurant_revenue
 store_revenue
 platform_revenue
 driver_completion_rate
-total_emission_g_co2
-total_emission_g_co
-total_emission_g_nox
-total_emission_g_pm
+total_emission_g_co2e
 ```
 
 Tahap 2 mengganti `store_selection` dan `pickup_order` dengan satu kolom
-`delivery_mode`, sehingga ada 15 kolom. Kedua kebijakan pilihan dicatat di
-metadata. Kolom ID dan faktor nominal. Dua belas kolom terakhir numerik (*scale*). Waktu
+`service_configuration`, sehingga ada 12 kolom. Konfigurasi lengkap masing-masing
+level dicatat di metadata. Kolom ID dan faktor nominal. Sembilan kolom terakhir numerik (*scale*). Waktu
 memakai menit, nilai finansial memakai rupiah tanpa simbol/pemisah ribuan, dan
-completion rate memakai skala 0--100. Emisi memakai gram per polutan. Nilai yang tidak
+completion rate memakai skala 0--100. Emisi memakai gram CO₂e. Nilai yang tidak
 teramati ditulis kosong, bukan nol.
 
 ## Definisi variabel dependen
@@ -110,17 +116,10 @@ Integrated selesai jika order gabungan `COMPLETED`. Penyebut berbasis kebutuhan
 Customer agar unit perbandingan konsisten walaupun separated mempunyai dua order
 operasional.
 
-### Total emisi armada per polutan
+### Total emisi armada
 
-Setiap total adalah jarak aktual seluruh Driver (km) dikalikan faktor polutan
-yang bersangkutan (g/km).
-
-| Kolom | Polutan | Faktor (g/km) |
-|---|---|---:|
-| `total_emission_g_co2` | CO₂ | 42 |
-| `total_emission_g_co` | CO | 0,834 |
-| `total_emission_g_nox` | NOₓ | 0,033 |
-| `total_emission_g_pm` | PM | 0,0035 |
+`total_emission_g_co2e` adalah jarak aktual seluruh Driver (km) dikalikan
+83,06 g CO₂e/km.
 
 Setiap perpindahan aktual merepresentasikan 0,5 km. Perhitungan mencakup
 perjalanan menuju pickup dan semua perpindahan lain, termasuk order yang
@@ -133,8 +132,9 @@ sebagai identifier run dengan nilai yang identik dengan seed engine. Pemetaan
 `(scenario_id, seed_id)`, level faktor, parameter tetap, dan urutan kolom juga
 disimpan di `metadata.json` pada direktori output yang sama. Bagian
 `model_parameters` mencatat ambang pencocokan, distribusi persiapan, nilai
-tetap food dan grocery, serta faktor emisi. Metadata Tahap 2 juga mencatat file Tahap 1 dan skenario
-integrated yang dipilih peneliti. Kedua tahap memakai parameter tersebut secara
+tetap food dan grocery, tarif pengantaran, serta faktor emisi. Metadata Tahap 2 juga mencatat file Tahap 1 dan skenario
+integrated 5 yang dipilih peneliti, serta `replications_per_condition`.
+Kedua tahap memakai parameter tersebut secara
 konsisten.
 
 Output eksperimen terdahulu tidak dihitung ulang dan tetap harus dibaca dengan

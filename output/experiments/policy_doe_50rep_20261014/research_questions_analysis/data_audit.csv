@@ -1,0 +1,14 @@
+check,result
+source_file,output\experiments\policy_doe_50rep_20261014\run_summaries.csv
+rows,2750
+columns,38
+replications,50
+seed_range,42-91
+policy_cells,54
+baseline_rows,50
+duplicate_replication_condition_rows,0
+expected_rows,2750
+row_count_valid,True
+unique_replication_condition_valid,True
+fixed_context,p_integration=.44; demand=300; food/grocery preparation multipliers=1.0
+integrated_experience_nas,For p=0 baseline only; expected by design
