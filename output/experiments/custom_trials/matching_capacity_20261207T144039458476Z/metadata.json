@@ -1,0 +1,38 @@
+{
+  "design": "2x2 paired by seed",
+  "replications_per_condition": 50,
+  "seed_start": 601,
+  "conditions": [
+    {
+      "delivery_mode": "integrated",
+      "num_drivers": 30
+    },
+    {
+      "delivery_mode": "integrated",
+      "num_drivers": 60
+    },
+    {
+      "delivery_mode": "separated",
+      "num_drivers": 30
+    },
+    {
+      "delivery_mode": "separated",
+      "num_drivers": 60
+    }
+  ],
+  "fixed_parameters": {
+    "daily_customers": 300,
+    "num_restaurants": 50,
+    "num_stores": 50,
+    "order_priority": "nearest",
+    "max_extra_service_ticks": null,
+    "grocery_order_timing": "immediate",
+    "food_preparation_multiplier": 1.0,
+    "grocery_preparation_multiplier": 1.0,
+    "store_selection": "nearest_customer",
+    "pickup_order": "food_first",
+    "matching_timeout_minutes": 8
+  },
+  "demand_csv": "D:\\UGM\\Skripsi\\Agent-Based-Simulation-of-Integrated-Food-Grocery-Delivery\\dataset\\food_hourly_demand_profile.csv",
+  "queue_measurement": "Arrival ticks before driver activation; expired orders excluded."
+}
